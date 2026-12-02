@@ -15,7 +15,7 @@ from time import monotonic
 from .protocol import (
     PreferenceControls, preference_payload, B1, B4, B5, B6, B7, CommandUncertain, ProtocolError, UnsupportedCapability,
     decode_settings, decode_status, fahrenheit_temperature_payload, temperature_payload, units_payload, clock_payload,
-    clock_readback_matches,
+    clock_readback_matches, native_firmware_supported,
 )
 
 
@@ -73,7 +73,7 @@ class KettleBleClient(BleExtras, PreferenceControls):
 
     @property
     def supports_writes(self):
-        return bool(self.firmware and self.firmware.split() and self.firmware.split()[0] == "1.2.26")
+        return native_firmware_supported(self.firmware)
 
     @property
     def legacy_firmware(self):

@@ -157,3 +157,12 @@ def test_melodies_respect_buzzer_limits():
     for notes in const.MELODY_SEQUENCES.values():
         assert notes
         assert all(50 <= freq <= 5000 and 30 <= dur <= 2000 for freq, _, dur in notes)
+
+
+def test_native_firmware_supported_allows_newer_1_2_builds():
+    native_firmware_supported = protocol.native_firmware_supported
+
+    for version in ("1.2.26", "1.2.26 C", "1.2.28 CLI", b"1.2.28"):
+        assert native_firmware_supported(version)
+    for version in ("1.2.24", "1.2.5CL", "1.1.76SSP", "1.3.0", "", None):
+        assert not native_firmware_supported(version)

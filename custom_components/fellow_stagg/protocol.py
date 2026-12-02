@@ -10,6 +10,22 @@ B1, B4, B5, B6, B7 = (f"2291c4b{i}-5d7f-4477-a88b-b266edb97142" for i in (1, 4, 
 STATES = {0: "S_OFF", 1: "S_STARTUPTOTEMPR", 5: "S_HEAT", 7: "S_HOLD", 8: "S_NOWATER"}
 
 
+def native_firmware_supported(version) -> bool:
+    """True for 1.2.26 and newer 1.2.x builds (e.g. 1.2.28).
+
+    1.2.26 is the physically validated baseline; later 1.2.x builds keep its
+    native HTTP/BLE records, so writes are allowed there too. Destructive
+    actions (factory reset, firmware upload) keep their exact 1.2.26 check.
+    """
+    if not isinstance(version, (str, bytes)):
+        return False
+    if isinstance(version, bytes):
+        version = version.decode("ascii", "ignore")
+    parts = version.split()
+    match = re.fullmatch(r"1\.2\.(\d+)", parts[0]) if parts else None
+    return bool(match and int(match.group(1)) >= 26)
+
+
 class ProtocolError(ValueError):
     """Malformed or unsupported device response."""
 
