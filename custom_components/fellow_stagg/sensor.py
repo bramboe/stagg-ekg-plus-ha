@@ -47,6 +47,7 @@ DEVICE_STATE_LABELS: dict[str, str] = {
     "S_STARTUPTOTEMPR": "Heating up",
     "S_BOIL": "Boiling",
     "S_HOLD": "Holding temperature",
+    "S_HEATOFF": "Hold ended",
 }
 
 

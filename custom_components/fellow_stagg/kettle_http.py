@@ -29,6 +29,9 @@ _ESP_APP_DESC_MAGIC = 0xABCD5432  # marks the app-description struct at offset 0
 EKG_PROJECT_NAME = "ekg-firmware"
 
 
+_OFF_MODES = frozenset({"S_OFF", "S_HEATOFF"})
+
+
 class FirmwareImageError(ValueError):
   """Raised when a file is not a valid Fellow Stagg firmware image."""
 
@@ -288,6 +291,16 @@ class KettleHttpClient:
         raise ValueError("Fresh legacy state is required before power control")
       if self._parse_power(state) is power_on:
         return
+      if power_on and state.split("+")[0] == "S_HEATOFF":
+        # From an expired hold, only S_Off is confirmed to work; go through S_OFF
+        # first so S_Heat starts from the state it is known to work from.
+        await self._cli_command(session, "setstate S_Off")
+        for _ in range(5):
+          if self._parse_mode(await self._cli_command(session, "state")) == "S_OFF":
+            break
+          await asyncio.sleep(0.5)
+        else:
+          raise ValueError("Kettle did not leave S_HEATOFF; power-on not sent")
       await self._cli_command(session, "setstate S_Heat" if power_on else "setstate S_Off")
       for _ in range(5):
         state = self._parse_mode(await self._cli_command(session, "state"))
@@ -542,14 +555,18 @@ class KettleHttpClient:
 
   @staticmethod
   def _parse_power(mode: str | None) -> bool | None:
-    return mode != "S_OFF" if mode else None
+    # S_HEATOFF is what the kettle reports once the hold timer has expired: the
+    # element is off and the water cools, so it counts as powered off (issue #21).
+    if not mode: return None
+    base = mode.split("+")[0]
+    return base not in _OFF_MODES
 
   @staticmethod
   def _parse_hold(mode: str | None) -> bool | None:
     if not mode: return None
     base = mode.split("+")[0] if "+" in mode else mode
     if base == "S_HOLD": return True
-    if base in {"S_HEAT", "S_OFF", "S_STANDBY", "S_STARTUPTOTEMPR"}: return False
+    if base in {"S_HEAT", "S_OFF", "S_HEATOFF", "S_STANDBY", "S_STARTUPTOTEMPR"}: return False
     return None
 
   @staticmethod
