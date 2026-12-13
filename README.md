@@ -6,7 +6,7 @@
 
 Local Home Assistant integration for the **Fellow Stagg EKG Pro**, using Wi-Fi, Bluetooth or both. Control temperature, view live kettle status and use the settings supported by your firmware and connection. No cloud account is required by the integration.
 
-**Beta 1.5.0b4.** The older **Stagg EKG+** is a different model and is not supported.
+**Beta 1.5.0b5.** The older **Stagg EKG+** is a different model and is not supported.
 
 ## Dashboard and brew presets
 
