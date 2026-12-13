@@ -249,7 +249,7 @@ class KettleHttpClient:
 
     data: dict[str, Any] = {
       "raw": body,
-      "power": self._parse_power(mode),
+      "power": None if self._parse_no_water(body) else self._parse_power(mode),
       "hold": self._parse_hold(mode),
       "hold_minutes": hold_minutes,
       "mode": mode,
@@ -286,8 +286,14 @@ class KettleHttpClient:
 
   async def async_set_power(self, session: ClientSession, power_on: bool) -> None:
     async with self._write_lock:
-      state = self._parse_mode(await self._cli_command(session, "state"))
-      if not state:
+      async def read_mode():
+        body = await self._cli_command(session, "state")
+        if power_on and (self._parse_no_water(body) or self._parse_lifted(body)):
+          raise ValueError("Check kettle and water level before heating")
+        return self._parse_mode(body)
+
+      state = await read_mode()
+      if not state or (power_on and self._parse_power(state) is None):
         raise ValueError("Fresh legacy state is required before power control")
       if self._parse_power(state) is power_on:
         return
@@ -296,14 +302,16 @@ class KettleHttpClient:
         # first so S_Heat starts from the state it is known to work from.
         await self._cli_command(session, "setstate S_Off")
         for _ in range(5):
-          if self._parse_mode(await self._cli_command(session, "state")) == "S_OFF":
+          if await read_mode() == "S_OFF":
             break
           await asyncio.sleep(0.5)
         else:
           raise ValueError("Kettle did not leave S_HEATOFF; power-on not sent")
       await self._cli_command(session, "setstate S_Heat" if power_on else "setstate S_Off")
       for _ in range(5):
-        state = self._parse_mode(await self._cli_command(session, "state"))
+        state = await read_mode()
+        if power_on and self._parse_power(state) is None:
+          raise ValueError("Unknown or fault state after heat request")
         if self._parse_power(state) is power_on:
           return
         await asyncio.sleep(0.5)
@@ -559,7 +567,11 @@ class KettleHttpClient:
     # element is off and the water cools, so it counts as powered off (issue #21).
     if not mode: return None
     base = mode.split("+")[0]
-    return base not in _OFF_MODES
+    if base in _OFF_MODES:
+      return False
+    if base in {"S_HEAT", "S_HOLD", "S_STARTUPTOTEMPR", "S_STANDBY", "S_BOIL"}:
+      return True
+    return None
 
   @staticmethod
   def _parse_hold(mode: str | None) -> bool | None:

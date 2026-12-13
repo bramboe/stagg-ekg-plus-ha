@@ -6,7 +6,22 @@
 
 Local Home Assistant integration for the **Fellow Stagg EKG Pro**, using Wi-Fi, Bluetooth or both. Control temperature, view live kettle status and use the settings supported by your firmware and connection. No cloud account is required by the integration.
 
-**Current version: 0.6.5.** The older **Stagg EKG+** is a different model and is not supported.
+**Beta 1.5.0b4.** The older **Stagg EKG+** is a different model and is not supported.
+
+## Dashboard and brew presets
+
+After installing the beta, restart Home Assistant and reload the dashboard. Add **Fellow Stagg EKG Pro** in the card picker or use the following YAML, replacing the example entity with your kettle's climate entity.
+
+```yaml
+type: custom:fellow-stagg-card
+entity: climate.fellow_stagg_ekg_pro_kettle
+```
+
+The card loads locally. It shows the current and target temperatures, estimated heating time when available, hold setting and connection details. The hold setting is the configured duration, not a countdown. Expand **Connection** for Wi-Fi, Bluetooth and firmware. Wi-Fi can pause during heating. A stale reading means there is no recent confirmation from that transport.
+
+Use **Configure → Brew temperatures** to adjust the presets per kettle in °C. Selecting a preset changes the target. Starting heat is a separate action. The service `fellow_stagg.heat_to` combines the two commands and accepts half degrees. Legacy kettles round to the nearest whole °F.
+
+If energy saving cannot restore settings, reconnect the kettle and switch energy saving off again. The integration checks the current settings first to preserve manual changes. Firmware switches require a matching active partition and version before reporting success.
 
 ## Why this HACS update is needed
 
@@ -106,9 +121,9 @@ BLE requests a **500 ms** status interval on firmware 1.2.26. Duplicate/out-of-o
 
 ## Firmware tools
 
-**Configure → Upload firmware** and `fellow_stagg.install_firmware` support a detected legacy CLI or verified native HTTP firmware **1.2.26**, with fresh standby checks. Files receive size/header checks; authenticity and recovery are not guaranteed. Upload success requires the requested version on the other OTA partition after reboot. Bluetooth-only upload is unsupported.
+**Configure → Advanced → Upload firmware** and `fellow_stagg.install_firmware` support a detected legacy CLI or verified native HTTP firmware **1.2.26**, with fresh standby checks. Files receive size/header checks; authenticity and recovery are not guaranteed. Upload success requires the requested version on the other OTA partition after reboot. Bluetooth-only upload is unsupported.
 
-**Configure → Switch firmware** requires a usable legacy CLI, a bootable alternative partition, confirmation and standby checks. It is unavailable on native HTTP, even though automatic Lock firmware reversion has a separate path there.
+**Configure → Advanced → Switch firmware** requires a usable legacy CLI, a bootable alternative partition, confirmation and standby checks. It is unavailable on native HTTP, even though automatic Lock firmware reversion has a separate path there.
 
 **Lock firmware** pins the running OTA partition and attempts to switch back if the kettle boots another partition. It uses HTTP, including a blind CLI command path when the normal CLI is muted, with boot-partition readback. It has a ten-minute cooldown and a limit of three attempts per 24 hours in the running coordinator. It does not prevent downloads or disable the kettle's update mechanism.
 
@@ -136,7 +151,7 @@ The project supports the open-source community by enabling local Home Assistant 
 
 ### Factory reset and setup again
 
-Use **Configure → Restore factory settings** to erase the kettle settings and restart setup. This requires firmware **1.2.26**, standby, and **Bluetooth or Auto** mode. After the loading screen, choose Wi-Fi setup or Bluetooth only again. Existing HA device and entity identities are retained. If setup is interrupted, reopen Configure to continue; the reset command is never repeated automatically. The reset protocol is firmware-inspected and covered by automated tests; physical-device acceptance is still pending.
+Use **Configure → Advanced → Restore factory settings** to erase the kettle settings and restart setup. This requires firmware **1.2.26**, standby, and **Bluetooth or Auto** mode. After the loading screen, choose Wi-Fi setup or Bluetooth only again. Existing HA device and entity identities are retained. If setup is interrupted, reopen Configure to continue; the reset command is never repeated automatically. The reset protocol is firmware-inspected and covered by automated tests; physical-device acceptance is still pending.
 
 ### Bricky on firmware 1.2.26
 

@@ -38,7 +38,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
-    FileSelector, FileSelectorConfig,
+    FileSelector, FileSelectorConfig, NumberSelector, NumberSelectorConfig, NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -49,6 +49,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    BREW_PRESETS_C,
     DOMAIN,
     LANGUAGE_INDEX,
     LANGUAGE_OPTIONS,
@@ -779,17 +780,33 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
         coordinator = self._coordinator()
         if coordinator is None:
             return await self.async_step_polling(user_input)
-        menu = ["connection", "polling"]
+        menu = ["connection", "polling", "presets"]
         # Always offer the firmware tools; each step explains when it can't act
         # (e.g. over Bluetooth, with no Wi-Fi/HTTP connection) instead of hiding.
-        menu.append("upload_firmware")
-        menu.append("switch_firmware")
-        menu.append("factory_reset")
+        menu.append("advanced")
         # Offer Wi-Fi setup whenever a BLE address is known, including BLE-only entries:
         # provisioning Wi-Fi then unlocks the Wi-Fi features.
         if _find_ble_address(self.hass, self._entry):
             menu.append("wifi_setup")
         return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_advanced(self, user_input=None):
+        return self.async_show_menu(step_id="advanced", menu_options=[
+            "upload_firmware", "switch_firmware", "factory_reset"
+        ])
+
+    async def async_step_presets(self, user_input=None):
+        values = {**BREW_PRESETS_C, **self._entry.options.get("brew_presets", {})}
+        if user_input is not None:
+            return self.async_create_entry(title="", data={
+                **self._entry.options, "brew_presets": dict(user_input)
+            })
+        selector = NumberSelector(NumberSelectorConfig(
+            min=40, max=100, step=0.5, mode=NumberSelectorMode.BOX, unit_of_measurement="°C"
+        ))
+        return self.async_show_form(step_id="presets", data_schema=vol.Schema({
+            vol.Required(key, default=values[key]): selector for key in BREW_PRESETS_C
+        }))
 
     async def async_step_factory_reset(self, user_input=None):
         """Explicit confirmation; Wi-Fi-only remains exclusive."""
@@ -1201,7 +1218,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
             data = coordinator.data or {}
             if not user_input.get("confirm"):
                 errors["base"] = "not_confirmed"
-            elif data.get("power") and not data.get("cli_muted"):
+            elif data.get("power") is not False:
                 errors["base"] = "kettle_heating"
             else:
                 self._target = target
@@ -1225,7 +1242,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
         partition, version = self._target
         if self._switch_task is None:
             self._switch_task = self.hass.async_create_task(
-                self._coordinator().async_switch_partition_and_wait(partition)
+                self._coordinator().async_switch_partition_and_wait(partition, version)
             )
         if not self._switch_task.done():
             return self.async_show_progress(

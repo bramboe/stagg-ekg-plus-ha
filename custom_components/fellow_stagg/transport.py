@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from time import monotonic
-from aiohttp import ClientError
+from aiohttp import ClientError, ServerDisconnectedError
 
 from .kettle_http import KettleHttpClient, parse_esp_app_image, slot_bootable
 from .native_http import NativeHttpClient
@@ -135,6 +135,19 @@ class KettleTransport(WifiControls):
             self.http_backend = "native_http"
             return data
 
+    @property
+    def wifi_status(self):
+        if not self.legacy:
+            return "not_configured"
+        if not self._http_data:
+            return "disconnected" if self._http_retry_at else "unknown"
+        age = monotonic() - self._http_at
+        if age >= _WIFI_FRESH_SECONDS:
+            return "stale" if age < 180 else "disconnected"
+        if self._http_retry_at > self._http_at:
+            return "retrying"
+        return "connected"
+
     def live_data(self):
         if not self.ble or not self.ble.fresh:
             return None
@@ -176,6 +189,21 @@ class KettleTransport(WifiControls):
             or (bool(self._http_data) and monotonic() - self._http_at < _WIFI_FRESH_SECONDS)
         )
         return data
+
+    @property
+    def can_control_power(self):
+        return self.supports_legacy or bool(
+            self.ble and self.ble.fresh and (self.ble.supports_power or
+            (self.ble.legacy_firmware and "power_write" in self.ble.capabilities))
+        )
+
+    async def async_heat_to(self, session, temp_c):
+        """Keep the confirmed setpoint and start together across all callers."""
+        async with self._command_lock:
+            if not self.can_control_power:
+                raise UnsupportedCapability("Connect Bluetooth or legacy Wi-Fi before heating")
+            await self._settings_unlocked("async_set_temperature", session, temp_c)
+            await self._power(session, True)
 
     async def async_set_power(self, session, power_on):
         async with self._command_lock:
@@ -306,6 +334,17 @@ class KettleTransport(WifiControls):
             raise UnsupportedCapability("BLE must be configured for live recording")
         return await self.ble.async_get_ble_trace(stop)
 
+    async def async_read_preferences(self, session):
+        """Bypass cached coordinator data before changing or restoring a preset."""
+        async with self._command_lock:
+            if self.ble and self.ble.fresh and self.ble.supports_settings:
+                return (await self.ble.async_get_settings_snapshot())["decoded"]
+            if self.supports_legacy:
+                return await self.legacy.async_poll(session, settings_max_age=0)
+            if self.http_backend == "native_http":
+                return await self.native.settings(session)
+            raise UnsupportedCapability("No current settings connection")
+
     async def async_get_settings_snapshot(self, session):
         async with self._command_lock:
             if self.ble and self.ble.fresh:
@@ -332,7 +371,7 @@ class KettleTransport(WifiControls):
         if not self.supports_legacy:
             raise UnsupportedCapability("Firmware changes require a detected legacy HTTP CLI; native HTTP/BLE are unsupported")
         state = await self.legacy.async_poll(session)
-        if state.get("power") is not False or state.get("cli_muted"):
+        if state.get("power") is not False or state.get("cli_muted") or state.get("hold"):
             raise UnsupportedCapability("Firmware changes require fresh legacy standby state")
 
     async def async_upload_firmware(self, session, data):
@@ -360,12 +399,17 @@ class KettleTransport(WifiControls):
                 raise UnsupportedCapability("Target partition has no bootable firmware")
             return await self.legacy.async_set_boot_partition(session, partition)
 
-    async def async_switch_firmware(self, session, partition, allow_muted=False):
+    async def _native_standby(self, session):
+        state = await self.native.async_poll(session)
+        if state.get("power") is not False or state.get("mode") != "S_OFF" or state.get("hold"):
+            raise UnsupportedCapability("A fresh standby reading is required")
+        if self.ble and self.ble.fresh and self.ble.data.get("power") is not False:
+            raise UnsupportedCapability("Bluetooth did not confirm standby")
+
+    async def async_switch_firmware(self, session, partition, expected_version, allow_muted=False):
         async with self._command_lock:
             if allow_muted:
-                # Muted-CLI (1.2.26) blind switch: the caller checks standby, and the
-                # boot-partition readback below still confirms the setpart. Needs HTTP.
-                if self.legacy is None or self.mode == "ble":
+                if self.legacy is None or self.mode == "ble" or self.http_backend != "native_http":
                     raise UnsupportedCapability("Firmware changes require the kettle's Wi-Fi HTTP connection")
             else:
                 await self._firmware_preflight(session)
@@ -373,16 +417,30 @@ class KettleTransport(WifiControls):
             slot = ((info or {}).get("slots") or {}).get(partition)
             if partition not in ("ota_0", "ota_1") or not slot or not slot_bootable(slot):
                 raise UnsupportedCapability("Target partition has no bootable firmware")
+            if not expected_version or slot.get("version") != expected_version:
+                raise UnsupportedCapability("Firmware changed since selection")
+            if info.get("running") not in ("ota_0", "ota_1"):
+                raise UnsupportedCapability("Current partition unknown")
+            if allow_muted:
+                if info.get("current_version") != "1.2.26":
+                    raise UnsupportedCapability("Unsupported native firmware")
+                await self._native_standby(session)
             if info.get("running") == partition:
                 return
             await self.legacy.async_set_boot_partition(session, partition)
             selected = await self.legacy.async_get_partitions(session)
             if not selected or selected.get("boot") != partition:
                 raise CommandUncertain("Boot partition selection not confirmed; reset not sent and no retry")
-            if not allow_muted:
+            if allow_muted:
+                await self._native_standby(session)
+            else:
                 await self._firmware_preflight(session)
             # One reset after boot-partition readback, never a setpart/reset retry.
-            await self.legacy.async_reset(session)
+            try:
+                await self.legacy.async_reset(session)
+            except ServerDisconnectedError:
+                # A dispatched reset may disconnect. The caller must verify the boot.
+                pass
 
     def __getattr__(self, name):
         if name.startswith("async_") or name == "_cli_command":

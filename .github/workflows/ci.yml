@@ -17,8 +17,23 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install dependencies
-        run: pip install ruff pytest
+        run: pip install -r requirements-test.txt
       - name: Lint
         run: ruff check --select E9,F,B,UP custom_components/fellow_stagg tests
       - name: Unit tests
-        run: pytest -q tests
+        run: python -m pytest -q tests
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --ignore-scripts playwright-core@1.66.0
+      - run: node tests/card.cjs
+        env:
+          CARD_PREVIEW: card.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stagg-card
+          path: card.png

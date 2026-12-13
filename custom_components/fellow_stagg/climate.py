@@ -103,6 +103,31 @@ class FellowStaggClimate(
         return self.coordinator.max_temp
 
     @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        kettle = self.coordinator.kettle
+        ble = kettle.ble
+        bluetooth = "not_configured"
+        if ble:
+            bluetooth = "connected" if ble.fresh else (
+                "stale" if ble.client and ble.client.is_connected else "disconnected"
+            )
+        return {
+            **(super().extra_state_attributes or {}),
+            "stagg_wifi": kettle.wifi_status,
+            "stagg_bluetooth": bluetooth,
+            "stagg_firmware": data.get("firmware_version"),
+            "stagg_power_control": kettle.can_control_power,
+            "stagg_settings": kettle.supports_preferences,
+            "stagg_presets_c": self.coordinator.brew_presets,
+            "stagg_hold": data.get("hold"),
+            "stagg_hold_minutes": data.get("hold_minutes"),
+            "stagg_eta": data.get("eta_seconds"),
+            "stagg_lifted": data.get("lifted"),
+            "stagg_no_water": data.get("no_water") or data.get("mode") == "S_NOWATER",
+        }
+
+    @property
     def is_on(self) -> bool | None:
         """Return True if the kettle is powered on."""
         if not self.coordinator.data:
@@ -195,12 +220,12 @@ class FellowStaggClimate(
             self._attr_preset_mode = PRESET_NONE
             self.async_write_ha_state()
             return
-        temp_c = BREW_PRESETS_C.get(preset_mode)
+        temp_c = self.coordinator.brew_presets.get(preset_mode)
         if temp_c is None:
             raise ValueError(f"Unknown preset: {preset_mode}")
         async with self._command_lock:
             await self.coordinator.kettle.async_set_temperature(
-                self.coordinator.session, int(temp_c)
+                self.coordinator.session, temp_c
             )
             self._attr_preset_mode = preset_mode
             self.coordinator.notify_command_sent()
@@ -212,8 +237,10 @@ class FellowStaggClimate(
         """Set HVAC mode."""
         if hvac_mode == HVACMode.OFF:
             await self.async_turn_off()
-        else:
+        elif hvac_mode == HVACMode.HEAT:
             await self.async_turn_on()
+        else:
+            raise ValueError("Unsupported kettle mode")
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
@@ -230,12 +257,11 @@ class FellowStaggClimate(
             temp_c = temperature
 
         async with self._command_lock:
-            # A manual temperature change clears the stored brew preset.
-            self._attr_preset_mode = PRESET_NONE
             await self.coordinator.kettle.async_set_temperature(
                 self.coordinator.session,
                 temp_c,
             )
+            self._attr_preset_mode = PRESET_NONE
             self.coordinator.log_transport_action(self.entity_id, "set the target temperature")
             self.coordinator.notify_command_sent()
             self.async_write_ha_state()
@@ -245,7 +271,10 @@ class FellowStaggClimate(
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the kettle on (Heat mode)."""
         async with self._command_lock:
-            await self.coordinator.kettle.async_set_power(self.coordinator.session, True)
+            try:
+                await self.coordinator.kettle.async_set_power(self.coordinator.session, True)
+            except Exception as err:
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="heat_failed") from err
             self.coordinator.log_transport_action(self.entity_id, "turned on")
             self.coordinator.notify_command_sent()
             self.async_write_ha_state()
@@ -267,9 +296,8 @@ class FellowStaggClimate(
                 source = record.get("source_state")
                 _LOGGER.warning("Kettle Off failed: stage=%s source=%s error=%s", stage, source, type(err).__name__)
                 raise HomeAssistantError(
-                    f"Kettle Off could not be confirmed (stage={stage}, state={source}, "
-                    f"error={type(err).__name__}). No further command was sent. "
-                    "Check the kettle and download integration diagnostics."
+                    translation_domain=DOMAIN, translation_key="off_failed",
+                    translation_placeholders={"stage": str(stage)}
                 ) from err
             self.coordinator.log_transport_action(self.entity_id, "turned off")
             self.coordinator.notify_command_sent()

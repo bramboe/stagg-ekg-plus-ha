@@ -140,9 +140,8 @@
           "polling": "Abfrageintervalle",
           "connection": "Verbindung",
           "wifi_setup": "WLAN über Bluetooth einrichten",
-          "switch_firmware": "Firmware wechseln",
-          "upload_firmware": "Firmware hochladen (Wiederherstellung)",
-          "factory_reset": "Werkseinstellungen wiederherstellen"
+          "presets": "Brühtemperaturen (°C)",
+          "advanced": "Erweitert"
         }
       },
       "polling": {
@@ -224,6 +223,26 @@
           "chime": "Signalton bei Fertigstellung",
           "pre_boil": "Vorkochen",
           "guide": "Brühanleitung"
+        }
+      },
+      "advanced": {
+        "title": "Erweitert",
+        "menu_options": {
+          "switch_firmware": "Firmware wechseln",
+          "upload_firmware": "Firmware hochladen (Wiederherstellung)",
+          "factory_reset": "Werkseinstellungen wiederherstellen"
+        }
+      },
+      "presets": {
+        "title": "Brühtemperaturen (°C)",
+        "data": {
+          "white_tea": "Weißer Tee",
+          "green_tea": "Grüner Tee",
+          "oolong_tea": "Oolong-Tee",
+          "pour_over_coffee": "Filterkaffee",
+          "french_press": "French Press",
+          "black_tea": "Schwarzer Tee",
+          "boil": "Kochen"
         }
       }
     },
@@ -584,6 +603,20 @@
         "retry": "Bluetooth erneut versuchen",
         "manual": "Stattdessen WLAN-Adresse eingeben"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Einstellung {setting} nicht bestätigt. Energiesparmodus prüfen."
+    },
+    "settings_missing": {
+      "message": "Einstellungen fehlen. Verbindung prüfen und erneut versuchen."
+    },
+    "off_failed": {
+      "message": "Ausschalten nicht bestätigt ({stage}). Wasserkocher prüfen und ggf. manuell ausschalten."
+    },
+    "heat_failed": {
+      "message": "Aufheizen nicht bestätigt. Wasserstand und Verbindung prüfen."
     }
   }
 }
