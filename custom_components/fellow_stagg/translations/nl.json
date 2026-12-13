@@ -140,9 +140,8 @@
           "polling": "Pollingintervallen",
           "wifi_setup": "Wifi instellen (Bluetooth)",
           "connection": "Verbinding",
-          "switch_firmware": "Firmware wisselen",
-          "upload_firmware": "Firmware uploaden (herstel)",
-          "factory_reset": "Fabrieksinstellingen herstellen"
+          "presets": "Zettemperaturen (°C)",
+          "advanced": "Geavanceerd"
         }
       },
       "polling": {
@@ -224,6 +223,26 @@
           "chime": "Geluid bij gereed",
           "pre_boil": "Voorkoken",
           "guide": "Brouwgids"
+        }
+      },
+      "advanced": {
+        "title": "Geavanceerd",
+        "menu_options": {
+          "switch_firmware": "Firmware wisselen",
+          "upload_firmware": "Firmware uploaden (herstel)",
+          "factory_reset": "Fabrieksinstellingen herstellen"
+        }
+      },
+      "presets": {
+        "title": "Zettemperaturen (°C)",
+        "data": {
+          "white_tea": "Witte thee",
+          "green_tea": "Groene thee",
+          "oolong_tea": "Oolong-thee",
+          "pour_over_coffee": "Filterkoffie",
+          "french_press": "Cafetière",
+          "black_tea": "Zwarte thee",
+          "boil": "Koken"
         }
       }
     },
@@ -584,6 +603,20 @@
         "retry": "Bluetooth opnieuw proberen",
         "manual": "In plaats daarvan wifi-adres invoeren"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "De instelling {setting} is niet bevestigd. Controleer de spaarstand en herstel de verbinding."
+    },
+    "settings_missing": {
+      "message": "Instellingen ontbreken. Herstel de verbinding en probeer opnieuw. De opgeslagen waarden blijven bewaard."
+    },
+    "off_failed": {
+      "message": "Uitschakelen is niet bevestigd ({stage}). Controleer de waterkoker en zet hem zo nodig handmatig uit."
+    },
+    "heat_failed": {
+      "message": "Opwarmen is niet bevestigd. Controleer het waterpeil, de verbinding en de ketel voordat je het opnieuw probeert."
     }
   }
 }

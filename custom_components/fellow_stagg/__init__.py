@@ -33,6 +33,7 @@ from .transport import KettleTransport
 
 from .bricky import BrickySession
 from .const import (
+  BREW_PRESETS_C,
   CHIME_PRESETS,
   parse_chime_notes,
   DOMAIN,
@@ -110,6 +111,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     self.base_url = base_url
     self.ble_address = address if mode != "wifi" else None
     self.unique_prefix = entry.entry_id
+    self.brew_presets = {**BREW_PRESETS_C, **options.get("brew_presets", {})}
     try:
       self.wifi_address = urlparse(base_url).hostname or base_url.replace("http://", "").replace("https://", "").split("/")[0].split(":")[0] or None
     except Exception:
@@ -153,6 +155,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     self.firmware: dict[str, Any] | None = None
     self._firmware_fetched_at: float | None = None
     # "Lock firmware": partition to stay on (None = off), set by the switch
+    self._pending_revert = None
     self.guard_partition: str | None = None
     self._last_partition_switch: float | None = None
     self._guard_reverts: list[float] = []
@@ -164,6 +167,8 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     self.options_snapshot = dict(entry.options or {})
     self._temp_samples: deque = deque(maxlen=31)  # one sample/second, last 30 seconds
     self._eta_context = None
+    self._hold_started = None
+    self._last_heating = None
     self._temp_window: deque = deque()  # (monotonic time, raw °C) for the published rolling mean
     self._published_temp: float | None = None
     self.bricky = BrickySession(self.kettle, self.async_update_listeners)
@@ -193,17 +198,29 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     temp = data.get("current_temp")
     target = data.get("target_temp")
     context = (data.get("backend"), getattr(getattr(self.kettle, "ble", None), "_generation", None))
+    now = monotonic()
     if context != self._eta_context:
+      self._hold_started = self._last_heating = None
       self._temp_samples.clear()
       self._eta_context = context
     heating = bool(data.get("power")) and not data.get("hold") and not data.get("lifted")
+    # Only estimate hold progress if we observed the transition, never on reconnect.
+    if data.get("hold") and data.get("power") and not data.get("lifted"):
+      if self._last_heating is not None and now - self._last_heating <= 15:
+        self._hold_started = now
+      self._last_heating = None
+    else:
+      self._last_heating = now if heating else None
+      self._hold_started = None
+    minutes = data.get("hold_minutes")
+    if self._hold_started is not None and minutes:
+      data["hold_elapsed_minutes"] = int((now - self._hold_started) / 60)
     valid = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (temp, target))
     if not heating or not valid or temp >= target:
       self._temp_samples.clear()
       data["heating_rate_c_min"] = None
       data["eta_seconds"] = None
       return
-    now = monotonic()
     if self._temp_samples and now - self._temp_samples[-1][0] > 15:
       self._temp_samples.clear()
     while self._temp_samples and now - self._temp_samples[0][0] > 30:
@@ -349,7 +366,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     if firmware:
       self.firmware = firmware
 
-  async def async_switch_partition(self, partition: str, allow_muted: bool = False) -> None:
+  async def async_switch_partition(self, partition: str, version: str, allow_muted: bool = False) -> None:
     """Boot the kettle from another OTA partition: setpart, then reset (which drops the connection).
 
     With allow_muted the switch runs over HTTP even when the running firmware's CLI is muted
@@ -362,11 +379,8 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
       raise HomeAssistantError("Firmware changes require a detected legacy HTTP CLI")
     self.notify_command_sent()
     self._last_partition_switch = monotonic()
-    try:
-      await self.kettle.async_switch_firmware(self.session, partition, allow_muted=allow_muted)
-    except aiohttp.ServerDisconnectedError:
-      pass  # A single dispatched reset can close the connection; verify after reboot.
     self._firmware_fetched_at = None
+    await self.kettle.async_switch_firmware(self.session, partition, version, allow_muted=allow_muted)
 
   def firmware_switch_target(self) -> tuple[str, str] | None:
     """The other OTA partition and its version, if it holds valid firmware."""
@@ -376,9 +390,9 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
       return None
     return name, slot.get("version") or "?"
 
-  async def async_switch_partition_and_wait(self, partition: str, timeout: float = 60) -> bool:
+  async def async_switch_partition_and_wait(self, partition: str, version: str, timeout: float = 60) -> bool:
     """Switch partitions, then wait until the kettle is back and running from that partition."""
-    await self.async_switch_partition(partition)
+    await self.async_switch_partition(partition, version)
     deadline = monotonic() + timeout
     while monotonic() < deadline:
       await asyncio.sleep(3)
@@ -386,7 +400,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
         firmware = await self.kettle.async_get_partitions(self.session)
       except Exception:  # noqa: BLE001 - still rebooting
         continue
-      if firmware and firmware.get("running") == partition:
+      if firmware and firmware.get("running") == partition and firmware.get("current_version") == version:
         self.firmware = firmware
         self._firmware_fetched_at = monotonic()
         if self.guard_partition is not None:
@@ -433,7 +447,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
         return True
     return False
 
-  async def _maybe_revert_firmware(self) -> None:
+  async def _maybe_revert_firmware(self, data) -> None:
     """If "Lock firmware" is on and the kettle booted another partition, switch back.
 
     The kettle can't be told to skip updates, but an OTA update always lands in the
@@ -444,6 +458,20 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     """
     pinned = self.guard_partition
     firmware = self.firmware
+    notification_id = f"fellow_stagg_firmware_{self._entry_id}"
+    if self._pending_revert:
+      target, version, deadline = self._pending_revert
+      if firmware and firmware.get("running") == target and firmware.get("current_version") == version:
+        self.kettle.http_backend = None
+        message = f"Confirmed running firmware {version} ({target})."
+      elif monotonic() < deadline:
+        self._firmware_fetched_at = None
+        return
+      else:
+        message = "Could not verify the firmware switch. Check the running version in Diagnostics."
+      self._pending_revert = None
+      persistent_notification.async_create(self.hass, message, title="Fellow Stagg firmware", notification_id=notification_id)
+      return
     if not pinned or not firmware or firmware.get("running") == pinned:
       return
     # Reverting sends setpart+reset over HTTP. With a working CLI it confirms via the CLI;
@@ -453,7 +481,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     if not self.kettle.supports_legacy and not http_available:
       return
     allow_muted = not self.kettle.supports_legacy
-    if allow_muted and bool((self.data or {}).get("power")):
+    if data.get("power") is not False or data.get("hold"):
       return  # Don't reboot a heating kettle; wait until it is back in standby.
     slot = (firmware.get("slots") or {}).get(pinned) or {}
     if not slot_bootable(slot):
@@ -462,7 +490,6 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     if self._last_partition_switch is not None and now - self._last_partition_switch < _FIRMWARE_SWITCH_COOLDOWN_SECONDS:
       return
     self._guard_reverts = [t for t in self._guard_reverts if now - t < 86400]
-    notification_id = f"fellow_stagg_firmware_{self._entry_id}"
     if len(self._guard_reverts) >= _FIRMWARE_MAX_REVERTS_PER_DAY:
       # The kettle keeps updating itself; stop rebooting it and tell the user instead.
       if not self._guard_gave_up:
@@ -470,9 +497,9 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
         persistent_notification.async_create(
           self.hass,
           f"The kettle updated itself to {firmware.get('current_version')} again. "
-          f"It was switched back {len(self._guard_reverts)} times in the last 24 hours, so Home "
+          f"After {len(self._guard_reverts)} switch attempts in the last 24 hours, Home "
           "Assistant stopped reverting it. Block the kettle's internet access, then open the "
-          "integration's **Configure** dialog and choose **Switch firmware**.",
+          "integration's **Configure** dialog and choose **Advanced → Switch firmware**.",
           title="Fellow Stagg keeps updating",
           notification_id=notification_id,
         )
@@ -483,14 +510,14 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
       "Fellow Stagg updated itself to %s; switching back to %s (%s)",
       firmware.get("current_version"), slot.get("version"), pinned,
     )
-    await self.async_switch_partition(pinned, allow_muted=allow_muted)
-    persistent_notification.async_create(
-      self.hass,
-      f"The kettle updated itself to {firmware.get('current_version')}. "
-      f"Home Assistant switched it back to {slot.get('version')} ({pinned}).",
-      title="Fellow Stagg firmware update reverted",
-      notification_id=notification_id,
-    )
+    try:
+      await self.async_switch_partition(pinned, slot["version"], allow_muted=allow_muted)
+    except (aiohttp.ClientError, OSError, ValueError, RuntimeError) as err:
+      _LOGGER.warning("Automatic firmware switch not confirmed (%s)", type(err).__name__)
+      return
+    # Confirm on a later poll. Waiting here would block the coordinator.
+    self._pending_revert = (pinned, slot["version"], monotonic() + 120)
+    self.kettle.http_backend = None
 
   async def _maybe_enforce_privacy(self, data: dict[str, Any]) -> None:
     """When "share data with Fellow" is off, keep the firmware-update check disabled.
@@ -734,7 +761,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
               self.last_schedule_mode = None
 
       await self._maybe_sync_clock(data)
-      await self._maybe_revert_firmware()
+      await self._maybe_revert_firmware(data)
       await self._maybe_enforce_privacy(data)
       self._update_wifi_connected(data)
       await self._maybe_heal_wifi_ip(data)
@@ -910,7 +937,16 @@ _WIFI_HEAL_INTERVAL_SECONDS = 300
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-  # Network scans are started only by an explicit setup action.
+  from homeassistant.components import frontend
+
+  url = "/fellow_stagg/stagg-card.js"
+  path = str(Path(__file__).with_name("stagg-card.js"))
+  if hasattr(hass.http, "async_register_static_paths"):
+    from homeassistant.components.http import StaticPathConfig
+    await hass.http.async_register_static_paths([StaticPathConfig(url, path, False)])
+  else:
+    hass.http.register_static_path(url, path, False)
+  frontend.add_extra_js_url(hass, url)
   return True
 
 
@@ -1097,9 +1133,12 @@ def _async_register_services(hass: HomeAssistant) -> None:
     temp_c = float(call.data["temperature"])
     temp_c = max(MIN_TEMP_C, min(MAX_TEMP_C, temp_c))
     coord.notify_command_sent()
-    await coord.kettle.async_set_temperature(coord.session, int(round(temp_c)))
-    await asyncio.sleep(0.3)
-    await coord.kettle.async_set_power(coord.session, True)
+    if not math.isfinite(float(call.data["temperature"])):
+      raise HomeAssistantError("Invalid temperature")
+    try:
+      await coord.kettle.async_heat_to(coord.session, temp_c)
+    except Exception as err:
+      raise HomeAssistantError(translation_domain=DOMAIN, translation_key="heat_failed") from err
     await coord.async_request_refresh()
 
   async def play_chime_handler(call):

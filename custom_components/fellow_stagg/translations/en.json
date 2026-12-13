@@ -140,9 +140,8 @@
           "polling": "Polling intervals",
           "wifi_setup": "Set up Wi-Fi (Bluetooth)",
           "connection": "Connection",
-          "switch_firmware": "Switch firmware",
-          "upload_firmware": "Upload firmware (recovery)",
-          "factory_reset": "Restore factory settings"
+          "presets": "Brew temperatures (°C)",
+          "advanced": "Advanced"
         }
       },
       "polling": {
@@ -224,6 +223,26 @@
           "chime": "Chime on finish",
           "pre_boil": "Pre-boil",
           "guide": "Brew guide"
+        }
+      },
+      "advanced": {
+        "title": "Advanced",
+        "menu_options": {
+          "switch_firmware": "Switch firmware",
+          "upload_firmware": "Upload firmware (recovery)",
+          "factory_reset": "Restore factory settings"
+        }
+      },
+      "presets": {
+        "title": "Brew temperatures (°C)",
+        "data": {
+          "white_tea": "White tea",
+          "green_tea": "Green tea",
+          "oolong_tea": "Oolong tea",
+          "pour_over_coffee": "Pour-over coffee",
+          "french_press": "French press",
+          "black_tea": "Black tea",
+          "boil": "Boil"
         }
       }
     },
@@ -584,6 +603,20 @@
         "retry": "Try Bluetooth again",
         "manual": "Enter Wi-Fi address instead"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Could not confirm {setting}. Check the preset and reconnect before restoring it."
+    },
+    "settings_missing": {
+      "message": "Settings unavailable. Reconnect and try again. Saved values are retained."
+    },
+    "off_failed": {
+      "message": "Off was not confirmed ({stage}). Check the kettle and switch it off manually if needed."
+    },
+    "heat_failed": {
+      "message": "Heating was not confirmed. Check the water level, connection and kettle before retrying."
     }
   }
 }

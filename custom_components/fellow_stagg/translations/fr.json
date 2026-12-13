@@ -140,9 +140,8 @@
           "polling": "Intervalles d'interrogation",
           "connection": "Connexion",
           "wifi_setup": "Configurer le Wi-Fi par Bluetooth",
-          "switch_firmware": "Changer de firmware",
-          "upload_firmware": "Téléverser le firmware (récupération)",
-          "factory_reset": "Rétablir les paramètres d’usine"
+          "presets": "Températures (°C)",
+          "advanced": "Avancé"
         }
       },
       "polling": {
@@ -224,6 +223,26 @@
           "chime": "Signal sonore à la fin",
           "pre_boil": "Pré-ébullition",
           "guide": "Guide de préparation"
+        }
+      },
+      "advanced": {
+        "title": "Avancé",
+        "menu_options": {
+          "switch_firmware": "Changer de firmware",
+          "upload_firmware": "Téléverser le firmware (récupération)",
+          "factory_reset": "Rétablir les paramètres d’usine"
+        }
+      },
+      "presets": {
+        "title": "Températures (°C)",
+        "data": {
+          "white_tea": "Thé blanc",
+          "green_tea": "Thé vert",
+          "oolong_tea": "Thé oolong",
+          "pour_over_coffee": "Café filtre",
+          "french_press": "Cafetière à piston",
+          "black_tea": "Thé noir",
+          "boil": "Ébullition"
         }
       }
     },
@@ -584,6 +603,20 @@
         "retry": "Réessayer le Bluetooth",
         "manual": "Saisir une adresse Wi-Fi à la place"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Réglage {setting} non confirmé. Vérifiez le mode économie."
+    },
+    "settings_missing": {
+      "message": "Réglages indisponibles. Reconnectez la bouilloire et réessayez."
+    },
+    "off_failed": {
+      "message": "Arrêt non confirmé ({stage}). Vérifiez la bouilloire et éteignez-la si nécessaire."
+    },
+    "heat_failed": {
+      "message": "Chauffage non confirmé. Vérifiez le niveau d’eau et la connexion."
     }
   }
 }

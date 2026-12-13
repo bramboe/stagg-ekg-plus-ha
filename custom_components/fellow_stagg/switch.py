@@ -1,6 +1,7 @@
 """Switches for Fellow Stagg EKG Pro over HTTP CLI."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -275,6 +276,7 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
     self._attr_device_info = coordinator.device_info
     self._enabled = False
     self._saved: dict[str, Any] = {}
+    self._preset_lock = asyncio.Lock()
 
   @property
   def available(self) -> bool:
@@ -307,27 +309,51 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
           await kettle.async_set_hold_duration(session, int(value))
         elif key == "boil":
           await kettle.async_set_boil(session, bool(value))
+        actual = await kettle.async_read_preferences(session)
+        if actual.get(key) != value:
+          raise ValueError("Setting not confirmed")
       except Exception as err:
-        raise HomeAssistantError(f"Could not change the kettle's {key.replace('_', ' ')}: {err}") from err
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="preset_failed",
+                                 translation_placeholders={"setting": key}) from err
 
-  async def async_turn_on(self, **kwargs: Any) -> None:
-    if self._enabled:
-      return
-    current = self.coordinator.data or {}
-    writes, saved = plan_enable(current)
-    if not saved:
-      raise HomeAssistantError("The kettle's settings haven't been read yet; try again in a minute")
-    # Remember the previous values before writing, so a failure part-way can still be undone.
-    self._saved, self._enabled = saved, True
-    self.async_write_ha_state()
-    await self._async_write(writes)
-    await self.coordinator.async_request_refresh()
+  async def _read(self):
+    try:
+      return await self.coordinator.kettle.async_read_preferences(self.coordinator.session)
+    except Exception as err:
+      raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing") from err
 
-  async def async_turn_off(self, **kwargs: Any) -> None:
-    if not self._enabled:
-      return
-    writes = plan_restore(self._saved, self.coordinator.data or {})
-    await self._async_write(writes)
+  async def _restore(self):
+    current = await self._read()
+    if any(current.get(key) is None for key in self._saved):
+      raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing")
+    await self._async_write(plan_restore(self._saved, current))
     self._saved, self._enabled = {}, False
     self.async_write_ha_state()
-    await self.coordinator.async_request_refresh()
+
+  async def async_turn_on(self, **kwargs: Any) -> None:
+    async with self._preset_lock:
+      if self._enabled:
+        return
+      writes, saved = plan_enable(await self._read())
+      if not saved:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing")
+      self._saved, self._enabled = saved, True
+      self.async_write_ha_state()
+      try:
+        await self._async_write(writes)
+      except HomeAssistantError:
+        # Restore only values that still match our preset. If offline, retain
+        # the snapshot so turning the switch off later can finish recovery.
+        await self._restore()
+        raise
+      finally:
+        await self.coordinator.async_request_refresh()
+
+  async def async_turn_off(self, **kwargs: Any) -> None:
+    async with self._preset_lock:
+      if not self._enabled:
+        return
+      try:
+        await self._restore()
+      finally:
+        await self.coordinator.async_request_refresh()

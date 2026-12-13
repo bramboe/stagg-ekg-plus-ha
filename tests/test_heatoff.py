@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("aiohttp")
 
 _PATH = Path(__file__).resolve().parents[1] / "custom_components" / "fellow_stagg" / "kettle_http.py"
 _spec = importlib.util.spec_from_file_location("fellow_stagg_kettle_http", _PATH)
