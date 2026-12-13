@@ -29,8 +29,16 @@ class StaggCard extends HTMLElement {
         progress::-moz-progress-bar{background:var(--accent)}
         #eta{margin-top:5px} footer{margin:18px 0 12px}
         select,button{box-sizing:border-box;font:inherit;min-height:44px;border-radius:12px;padding:8px 12px}
-        select{flex:2 1 190px;min-width:0;max-width:100%;background:var(--card-background-color,#fff);color:inherit;border:1px solid var(--divider-color,#aaa)}
-        button{flex:1 1 110px;background:var(--accent);color:var(--text-primary-color,#fff);border:none;cursor:pointer}
+        label{position:relative;display:flex;flex:2 1 190px;min-width:0;max-width:100%}
+        label::after{content:'';position:absolute;right:17px;top:50%;width:7px;height:7px;border:solid var(--accent);border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+        label:has(:disabled)::after{opacity:.55}
+        select{appearance:none;-webkit-appearance:none;width:100%;padding-right:42px;text-overflow:ellipsis;cursor:pointer;color:var(--primary-text-color);border:1px solid transparent;background:var(--secondary-background-color,#f1f1f1);transition:border-color .2s,background-color .2s,box-shadow .2s}
+        select[data-set]{background:color-mix(in srgb,var(--accent) 12%,var(--card-background-color,#fff))}
+        select:hover:not(:disabled){border-color:var(--accent)}
+        select:focus-visible,button:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+        option{background:var(--card-background-color,#fff);color:var(--primary-text-color)}
+        button{flex:1 1 110px;background:var(--accent);color:var(--text-primary-color,#fff);border:none;cursor:pointer;transition:filter .2s}
+        button:hover:not(:disabled){filter:brightness(1.08)}
         :disabled{opacity:.55;cursor:default}summary{cursor:pointer;padding:6px 0}
         #error{color:var(--error-color,#c43);overflow-wrap:anywhere}
         dl{display:grid;grid-template-columns:auto 1fr;gap:8px}dd{text-align:right;margin:0}
@@ -39,7 +47,7 @@ class StaggCard extends HTMLElement {
         <header><span id="name"></span><span id="status" role="status"></span></header>
         <section><strong id="actual"></strong><small id="target"></small></section>
         <progress></progress><div id="eta"></div>
-        <footer><select></select><button></button></footer>
+        <footer><label><select></select></label><button></button></footer>
         <div id="error" role="alert"></div>
         <details><summary></summary><dl><dt>Wi-Fi</dt><dd id="wifi"></dd><dt>Bluetooth</dt><dd id="ble"></dd>
         <dt>Firmware</dt><dd id="fw"></dd></dl></details>
@@ -123,6 +131,7 @@ class StaggCard extends HTMLElement {
       select.setAttribute('aria-label',t[8]);
     }
     select.value = a.preset_mode || 'none';
+    select.toggleAttribute('data-set',!!select.value && select.value!=='none');
     select.disabled = this.busy || !available || !a.stagg_settings;
     set('button',this.busy ? '…' : on ? t[7] : available && !a.stagg_power_control ? t[19] : t[6]);
     this.el('button').disabled = this.busy || !available || (!on && (!known || state.state!=='off' || a.stagg_lifted || a.stagg_no_water || !a.stagg_power_control));
