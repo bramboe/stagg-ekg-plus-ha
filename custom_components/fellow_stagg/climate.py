@@ -121,6 +121,7 @@ class FellowStaggClimate(
             "stagg_settings": kettle.supports_preferences,
             "stagg_presets_c": self.coordinator.brew_presets,
             "stagg_hold": data.get("hold"),
+            "stagg_hold_elapsed": data.get("hold_elapsed_minutes"),
             "stagg_hold_minutes": data.get("hold_minutes"),
             "stagg_eta": data.get("eta_seconds"),
             "stagg_lifted": data.get("lifted"),

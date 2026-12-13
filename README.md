@@ -17,7 +17,7 @@ type: custom:fellow-stagg-card
 entity: climate.fellow_stagg_ekg_pro_kettle
 ```
 
-The card loads locally. It shows the current and target temperatures, estimated heating time when available, hold setting and connection details. The hold setting is the configured duration, not a countdown. Expand **Connection** for Wi-Fi, Bluetooth and firmware. Wi-Fi can pause during heating. A stale reading means there is no recent confirmation from that transport.
+The card loads locally. It shows the current and target temperatures, estimated heating time when available, hold setting and connection details. When the integration observes heating transition to hold, the card estimates elapsed minutes against the configured hold duration. Otherwise it shows the duration alone. Expand **Connection** for Wi-Fi, Bluetooth and firmware. Wi-Fi can pause during heating. A stale reading means there is no recent confirmation from that transport.
 
 Use **Configure → Brew temperatures** to adjust the presets per kettle in °C. Selecting a preset changes the target. Starting heat is a separate action. The service `fellow_stagg.heat_to` combines the two commands and accepts half degrees. Legacy kettles round to the nearest whole °F.
 

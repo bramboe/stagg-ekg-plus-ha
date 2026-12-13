@@ -167,6 +167,8 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     self.options_snapshot = dict(entry.options or {})
     self._temp_samples: deque = deque(maxlen=31)  # one sample/second, last 30 seconds
     self._eta_context = None
+    self._hold_started = None
+    self._last_heating = None
     self._temp_window: deque = deque()  # (monotonic time, raw °C) for the published rolling mean
     self._published_temp: float | None = None
     self.bricky = BrickySession(self.kettle, self.async_update_listeners)
@@ -196,17 +198,29 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     temp = data.get("current_temp")
     target = data.get("target_temp")
     context = (data.get("backend"), getattr(getattr(self.kettle, "ble", None), "_generation", None))
+    now = monotonic()
     if context != self._eta_context:
+      self._hold_started = self._last_heating = None
       self._temp_samples.clear()
       self._eta_context = context
     heating = bool(data.get("power")) and not data.get("hold") and not data.get("lifted")
+    # Only estimate hold progress if we observed the transition, never on reconnect.
+    if data.get("hold") and data.get("power") and not data.get("lifted"):
+      if self._last_heating is not None and now - self._last_heating <= 15:
+        self._hold_started = now
+      self._last_heating = None
+    else:
+      self._last_heating = now if heating else None
+      self._hold_started = None
+    minutes = data.get("hold_minutes")
+    if self._hold_started is not None and minutes:
+      data["hold_elapsed_minutes"] = int((now - self._hold_started) / 60)
     valid = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (temp, target))
     if not heating or not valid or temp >= target:
       self._temp_samples.clear()
       data["heating_rate_c_min"] = None
       data["eta_seconds"] = None
       return
-    now = monotonic()
     if self._temp_samples and now - self._temp_samples[-1][0] > 15:
       self._temp_samples.clear()
     while self._temp_samples and now - self._temp_samples[0][0] > 30:
@@ -483,9 +497,9 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
         persistent_notification.async_create(
           self.hass,
           f"The kettle updated itself to {firmware.get('current_version')} again. "
-          f"It was switched back {len(self._guard_reverts)} times in the last 24 hours, so Home "
+          f"After {len(self._guard_reverts)} switch attempts in the last 24 hours, Home "
           "Assistant stopped reverting it. Block the kettle's internet access, then open the "
-          "integration's **Configure** dialog and choose **Switch firmware**.",
+          "integration's **Configure** dialog and choose **Advanced → Switch firmware**.",
           title="Fellow Stagg keeps updating",
           notification_id=notification_id,
         )

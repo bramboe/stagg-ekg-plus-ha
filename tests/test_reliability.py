@@ -138,3 +138,31 @@ def test_preset_flow_keeps_connection_options():
     assert flow.async_create_entry.call_args.kwargs["data"] == {
         "brew_presets": {"green_tea": 79.5}, "connection_mode": "auto"
     }
+
+
+def test_hold_estimate_only_after_observed_transition():
+    c = SimpleNamespace(kettle=native(), _eta_context=None, _temp_samples=[])
+    hold = {"power": True, "hold": True, "hold_minutes": 15, "backend": "ble"}
+    with patch("custom_components.fellow_stagg.monotonic", side_effect=[1, 10, 11, 80, 90]):
+        Coordinator._enrich_eta(c, hold)
+        assert "hold_elapsed_minutes" not in hold
+        Coordinator._enrich_eta(c, {**hold, "hold": False})
+        Coordinator._enrich_eta(c, hold)
+        assert hold["hold_elapsed_minutes"] == 0
+        Coordinator._enrich_eta(c, hold)
+        assert hold["hold_elapsed_minutes"] == 1
+        other = {"power": True, "hold": True, "hold_minutes": 15, "backend": "legacy_cli"}
+        Coordinator._enrich_eta(c, other)
+        assert "hold_elapsed_minutes" not in other
+
+
+def test_wifi_freshness():
+    k = native()
+    k._http_data = {"power": False}
+    k._http_at = 100
+    with patch("custom_components.fellow_stagg.transport.monotonic", side_effect=[110, 150, 195, 290]):
+        assert k.wifi_status == "connected"
+        k._http_retry_at = 160
+        assert k.wifi_status == "retrying"
+        assert k.wifi_status == "stale"
+        assert k.wifi_status == "disconnected"

@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
     const page = await browser.newPage();
     page.setDefaultTimeout(3000);
     page.on('pageerror', err => {throw err;});
-    await page.setContent('<style>body{font:16px system-ui;background:#eee}ha-card{background:white;border-radius:20px;--primary-color:#03665c;--deep-orange-color:#a04316}</style><fellow-stagg-card/>');
+    await page.setContent('<style>body{font:16px system-ui;background:#eee}fellow-stagg-card{--primary-color:#03665c;--deep-orange-color:#a04316}</style><fellow-stagg-card/>');
     await page.addScriptTag({path:'custom_components/fellow_stagg/stagg-card.js'});
     await page.evaluate(() => {
       const card = document.querySelector('fellow-stagg-card');
@@ -43,8 +43,9 @@ const assert = require('node:assert/strict');
       await page.evaluate(a=>window.update('off',a),attrs);
       assert(await button.isDisabled());
     }
-    await page.evaluate(()=>window.update('heat',{stagg_hold:true,stagg_hold_minutes:15}));
+    await page.evaluate(()=>window.update('heat',{stagg_hold:true,stagg_hold_minutes:15,stagg_hold_elapsed:5}));
     assert.equal(await page.locator('#status').textContent(),'Warmhouden');
+    assert.equal(await page.locator("progress").getAttribute("value"),"5");
     await page.evaluate(()=>window.update('unavailable'));
     assert(await button.isDisabled());
     assert(await page.locator('select').isDisabled());

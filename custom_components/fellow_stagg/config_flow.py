@@ -1296,7 +1296,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
                 errors["base"] = "read_failed"
             else:
                 kettle_data = coordinator.data or {}
-                if kettle_data.get("power") and not kettle_data.get("cli_muted"):
+                if kettle_data.get("power") is not False:
                     errors["base"] = "kettle_heating"
                 else:
                     self._firmware_blob = data

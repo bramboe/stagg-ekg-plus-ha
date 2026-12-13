@@ -17,17 +17,20 @@ class StaggCard extends HTMLElement {
     root.innerHTML = `
       <style>
         :host{display:block;color:var(--primary-text-color);font-variant-numeric:tabular-nums}
-        ha-card{display:block;padding:20px;--accent:var(--primary-color,#00796b)}
-        ha-card[active]{--accent:var(--deep-orange-color,#cb5722)}
+        ha-card{display:block;padding:20px;border-radius:var(--ha-card-border-radius,18px);background:var(--ha-card-background,var(--card-background-color,#fff));--accent:var(--primary-color,#00796b)}
+        ha-card[active]{--accent:#ad4219}
         header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
         header{font-weight:600;overflow-wrap:anywhere} #status{font-size:14px;color:var(--accent)}
         section{margin:18px 0 8px} strong{font-size:clamp(34px,10vw,50px);font-weight:500;letter-spacing:-1px}
         small,summary,#eta,details{font-size:14px;color:var(--secondary-text-color,#777)}
-        progress{width:100%;height:9px;accent-color:var(--accent);border:0}
+        progress{width:100%;height:8px;appearance:none;border:0;border-radius:6px;overflow:hidden;background:var(--divider-color,#eee)}
+        progress::-webkit-progress-bar{background:var(--divider-color,#eee)}
+        progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+        progress::-moz-progress-bar{background:var(--accent)}
         #eta{margin-top:5px} footer{margin:18px 0 12px}
         select,button{box-sizing:border-box;font:inherit;min-height:44px;border-radius:12px;padding:8px 12px}
-        select{flex:1;min-width:0;max-width:100%;background:var(--card-background-color,#fff);color:inherit;border:1px solid var(--divider-color,#aaa)}
-        button{flex:auto;background:var(--accent);color:var(--text-primary-color,#fff);border:none;cursor:pointer}
+        select{flex:2 1 190px;min-width:0;max-width:100%;background:var(--card-background-color,#fff);color:inherit;border:1px solid var(--divider-color,#aaa)}
+        button{flex:1 1 110px;background:var(--accent);color:var(--text-primary-color,#fff);border:none;cursor:pointer}
         :disabled{opacity:.55;cursor:default}summary{cursor:pointer;padding:6px 0}
         #error{color:var(--error-color,#c43);overflow-wrap:anywhere}
         dl{display:grid;grid-template-columns:auto 1fr;gap:8px}dd{text-align:right;margin:0}
@@ -99,8 +102,16 @@ class StaggCard extends HTMLElement {
     const zero = unit==='°F' ? 32 : 0;
     bar.max = Math.max(1,(target || 0)-zero);
     bar.value = hold ? bar.max : Math.max(0,(current || 0)-zero);
+    const elapsed = a.stagg_hold_elapsed;
+    if (hold && Number.isFinite(elapsed) && a.stagg_hold_minutes > 0) {
+      bar.max = a.stagg_hold_minutes;
+      bar.value = elapsed;
+      bar.setAttribute('aria-label',t[17]);
+    } else if (hold) {
+      bar.hidden = true;
+    }
     const eta = a.stagg_eta;
-    set('#eta',status===2 && Number.isFinite(a.stagg_hold_minutes) ? t[17]+' · '+a.stagg_hold_minutes+' min' :
+    set('#eta',status===2 && Number.isFinite(a.stagg_hold_minutes) ? t[17]+' · '+(Number.isFinite(elapsed) ? '≈ '+elapsed+' / ' : '')+a.stagg_hold_minutes+' min' :
       status===1 && Number.isFinite(eta) ? t[18]+' '+Math.floor(eta/60)+':'+String(eta%60).padStart(2,'0') : '');
     const select = this.el('select');
     const choices = Object.entries(a.stagg_presets_c || {}).filter(([key])=>Object.hasOwn(presets,key));
