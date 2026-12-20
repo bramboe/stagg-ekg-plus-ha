@@ -148,14 +148,55 @@ def _ble_mac_candidates(wifi_mac: str | None) -> set[str]:
     return {f"{(value + d) & 0xFFFFFFFFFFFF:012x}" for d in (0, 1, 2)}
 
 
-def _entry_matches_ble(entry: Any, address: str | None, name: str | None) -> bool:
-    """True when a BLE advertisement belongs to the kettle of an existing entry (#14)."""
+def _host_of(url: str | None) -> str:
+    """Lower-cased host of a kettle URL ('' if none)."""
+    if not url or not isinstance(url, str):
+        return ""
+    u = url.strip()
+    if "://" not in u:
+        u = f"http://{u}"
+    try:
+        return (urlparse(u).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _adv_ip(info: Any) -> str | None:
+    """IPv4 address the kettle puts in its BLE manufacturer data, if any."""
+    mfr = getattr(info, "manufacturer_data", None) if not isinstance(info, dict) else info.get("manufacturer_data")
+    for data in (mfr or {}).values():
+        if isinstance(data, (bytes, bytearray)):
+            ip = _extract_ip_from_data(bytes(data))
+            if ip:
+                return ip
+    return None
+
+
+def _entry_matches_kettle(entry: Any, base_url: str | None = None, mac: str | None = None) -> bool:
+    """True when an existing entry already controls the kettle at base_url / with this Wi-Fi MAC (#23)."""
+    data = entry.data or {}
+    host = _host_of(base_url)
+    if host and host in (_host_of(data.get("base_url")), _host_of(str(entry.unique_id or ""))):
+        return True
+    norm_mac = _normalize_ble_address(mac)
+    return bool(norm_mac) and norm_mac == _normalize_ble_address(data.get("mac"))
+
+
+def _entry_matches_ble(
+    entry: Any, address: str | None, name: str | None, adv_ip: str | None = None
+) -> bool:
+    """True when a BLE advertisement belongs to the kettle of an existing entry (#14, #23)."""
     options = entry.options or {}
     data = entry.data or {}
     addr = _normalize_ble_address(address)
     if addr and addr == _normalize_ble_address(options.get("ble_address") or data.get("ble_address")):
         return True
+    # Addresses this kettle was seen advertising from before (it rotates them, #23).
+    if addr and addr in {_normalize_ble_address(a) for a in data.get("ble_known_addresses") or ()}:
+        return True
     if addr and addr in _ble_mac_candidates(data.get("mac")):
+        return True
+    if adv_ip and _host_of(data.get("base_url")) == adv_ip:
         return True
     unique_id = str(entry.unique_id or "")
     if addr and unique_id.startswith("ble:") and _normalize_ble_address(unique_id[4:]) == addr:
@@ -1363,6 +1404,36 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
 
     VERSION = 2
 
+    @callback
+    def _async_remember_ble_address(
+        self, entry: config_entries.ConfigEntry, address: str, mac: str | None = None
+    ) -> None:
+        """Store a BLE address (and Wi-Fi MAC) of an existing kettle so later adverts match it (#23).
+
+        Only data is updated, which does not reload the entry.
+        """
+        data = dict(entry.data or {})
+        known = [a for a in data.get("ble_known_addresses") or () if a]
+        changed = False
+        if address and _normalize_ble_address(address) not in {_normalize_ble_address(a) for a in known}:
+            known = (known + [address])[-8:]
+            data["ble_known_addresses"] = known
+            changed = True
+        if mac and not data.get("mac"):
+            data["mac"] = mac
+            changed = True
+        if changed:
+            self.hass.config_entries.async_update_entry(entry, data=data)
+
+    def _async_existing_kettle_entry(
+        self, base_url: str | None, mac: str | None = None
+    ) -> config_entries.ConfigEntry | None:
+        """Existing (non-ignored) entry that already controls this kettle, matched by host or MAC (#23)."""
+        for entry in self._async_current_entries(include_ignore=False):
+            if _entry_matches_kettle(entry, base_url, mac):
+                return entry
+        return None
+
     def _ble_entry_data(self) -> dict[str, Any]:
         """BLE address/name and the kettle's device name/MAC learned during this flow."""
         keys = ("ble_address", "ble_name", "device_name", "mac")
@@ -1615,9 +1686,24 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
             self.context["ble_address"] = address
             if name:
                 self.context["ble_name"] = name
+            adv_ip = _adv_ip(discovery_info)
             for entry in self._async_current_entries():
-                if _entry_matches_ble(entry, address, name):
+                if _entry_matches_ble(entry, address, name, adv_ip):
+                    if entry.source != SOURCE_IGNORE:
+                        self._async_remember_ble_address(entry, address)
                     return self.async_abort(reason="already_configured")
+            # The kettle rotates its BLE address, so a configured kettle can still advertise from
+            # an address we have not seen (#23). Read its Wi-Fi MAC/IP once and, if it is a kettle
+            # we already have, remember the address so the next advert matches without a connect.
+            if self._async_current_entries(include_ignore=False):
+                info = await _async_ble_kettle_info(self.hass, address)
+                if info:
+                    mac = format_mac(info["mac"]) if info.get("mac") else None
+                    url = f"http://{info['ip']}" if info.get("ip") else None
+                    for entry in self._async_current_entries(include_ignore=False):
+                        if _entry_matches_kettle(entry, url, mac):
+                            self._async_remember_ble_address(entry, address, mac)
+                            return self.async_abort(reason="already_configured")
             # A Wi-Fi-only entry stores no BLE address, so the kettle it controls can't be matched
             # above and would be rediscovered on every advert (#11). Treat it as configured; another
             # kettle can still be added from "Add integration", or Bluetooth enabled from Configure.
@@ -1685,6 +1771,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
                 else:
                     await self.async_set_unique_id(base_url)
                     self._abort_if_unique_id_configured()
+                    if self._async_existing_kettle_entry(base_url, self.context.get("mac")):
+                        return self.async_abort(reason="already_configured")
                     data = {"base_url": base_url}
                     data.update(self._ble_entry_data())
                     if data.get("ble_address"):
@@ -2009,6 +2097,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
             return await self._async_step_scan_network_show_result()
         await self.async_set_unique_id(choice)
         self._abort_if_unique_id_configured()
+        if self._async_existing_kettle_entry(choice, self.context.get("mac")):
+            return self.async_abort(reason="already_configured")
         return await self._async_add_network_kettle(choice)
 
     async def _async_add_network_kettle(self, base_url):
@@ -2048,6 +2138,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
                 else:
                     await self.async_set_unique_id(base_url)
                     self._abort_if_unique_id_configured()
+                    if self._async_existing_kettle_entry(base_url, self.context.get("mac")):
+                        return self.async_abort(reason="already_configured")
                     return await self._async_add_network_kettle(base_url)
         found = self.context.get("discovery_scan_found") or []
         description = (
