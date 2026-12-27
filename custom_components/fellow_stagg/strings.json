@@ -418,6 +418,9 @@
       },
       "chime_level": {
         "name": "Chime level"
+      },
+      "energy_save_idle": {
+        "name": "Energy saving after inactivity"
       }
     },
     "button": {
@@ -455,11 +458,20 @@
       },
       "block_auto_update": {
         "name": "Block auto-updates"
+      },
+      "energy_save": {
+        "name": "Energy saving"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Schedule time"
+      },
+      "energy_save_start": {
+        "name": "Energy saving from"
+      },
+      "energy_save_end": {
+        "name": "Energy saving until"
       }
     }
   },

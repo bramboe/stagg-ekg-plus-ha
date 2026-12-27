@@ -418,6 +418,9 @@
       },
       "chime_level": {
         "name": "Signaltonstufe"
+      },
+      "energy_save_idle": {
+        "name": "Energiesparen nach Inaktivität"
       }
     },
     "button": {
@@ -455,11 +458,20 @@
       },
       "block_auto_update": {
         "name": "Auto-Updates blockieren"
+      },
+      "energy_save": {
+        "name": "Energiesparen"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Zeitplanzeit"
+      },
+      "energy_save_start": {
+        "name": "Energiesparen ab"
+      },
+      "energy_save_end": {
+        "name": "Energiesparen bis"
       }
     }
   },

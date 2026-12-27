@@ -418,6 +418,9 @@
       },
       "chime_level": {
         "name": "Chimeniveau"
+      },
+      "energy_save_idle": {
+        "name": "Energiebesparing na inactiviteit"
       }
     },
     "button": {
@@ -455,11 +458,20 @@
       },
       "block_auto_update": {
         "name": "Automatische updates blokkeren"
+      },
+      "energy_save": {
+        "name": "Energiebesparing"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Schematijd"
+      },
+      "energy_save_start": {
+        "name": "Energiebesparing vanaf"
+      },
+      "energy_save_end": {
+        "name": "Energiebesparing tot"
       }
     }
   },

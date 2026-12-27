@@ -29,6 +29,7 @@ async def async_setup_entry(
   coordinator: FellowStaggDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
   entities = [
     FellowStaggClockSyncSwitch(coordinator),
+    FellowStaggEnergySaveSwitch(coordinator),
     FellowStaggPreBoilSwitch(coordinator),
     FellowStaggChimeSwitch(coordinator),
   ]
@@ -73,6 +74,41 @@ class FellowStaggClockSyncSwitch(FellowStaggConnectionMixin, CoordinatorEntity[F
   async def async_turn_off(self, **kwargs: Any) -> None:
     self.coordinator.sync_clock_enabled = False
     await self.coordinator.async_request_refresh()
+
+
+class FellowStaggEnergySaveSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], SwitchEntity):
+  """Switch the standby clock off while the kettle is unused (stored in Home Assistant)."""
+
+  _attr_has_entity_name = True
+  _attr_translation_key = "energy_save"
+  _attr_icon = "mdi:power-sleep"
+  _attr_entity_category = EntityCategory.CONFIG
+
+  def __init__(self, coordinator: FellowStaggDataUpdateCoordinator) -> None:
+    super().__init__(coordinator)
+    self._attr_unique_id = f"{coordinator.unique_prefix}_energy_save"
+    self._attr_device_info = coordinator.device_info
+
+  @property
+  def available(self) -> bool:
+    return True  # a Home Assistant setting: editable while the kettle is offline
+
+  @property
+  def is_on(self) -> bool:
+    return self.coordinator.energy_save.enabled
+
+  @property
+  def extra_state_attributes(self) -> dict[str, Any]:
+    return {
+      **(super().extra_state_attributes or {}),
+      "display_off": self.coordinator.energy_save.saved_clock_mode is not None,
+    }
+
+  async def async_turn_on(self, **kwargs: Any) -> None:
+    await self.coordinator.energy_save.async_configure(enabled=True)
+
+  async def async_turn_off(self, **kwargs: Any) -> None:
+    await self.coordinator.energy_save.async_configure(enabled=False)
 
 
 class FellowStaggPreBoilSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], SwitchEntity):

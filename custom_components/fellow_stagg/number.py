@@ -9,13 +9,14 @@ from homeassistant.components.number import (
   RestoreNumber,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfTemperature, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import FellowStaggDataUpdateCoordinator
 from .entity import FellowStaggConnectionMixin
+from .energy_save import MAX_IDLE_MINUTES, MIN_IDLE_MINUTES
 from .const import DOMAIN, MAX_ALTITUDE_M, MIN_ALTITUDE_M
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ async def async_setup_entry(
 ) -> None:
   """Set up Fellow Stagg number based on a config entry."""
   coordinator: FellowStaggDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-  entities = [FellowStaggAltitude(coordinator), FellowStaggChimeLevel(coordinator)]
+  entities = [FellowStaggAltitude(coordinator), FellowStaggChimeLevel(coordinator), FellowStaggEnergySaveIdle(coordinator)]
   entities.insert(0, FellowStaggScheduleTemperature(coordinator))
   async_add_entities(entities)
 
@@ -180,3 +181,33 @@ class FellowStaggChimeLevel(FellowStaggConnectionMixin, CoordinatorEntity[Fellow
       raise ValueError("Chime must be an integer from 0 to 10")
     await self.coordinator.kettle.async_set_chime_level(self.coordinator.session, int(value))
     await self.coordinator.async_request_refresh()
+
+
+class FellowStaggEnergySaveIdle(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], NumberEntity):
+  """Minutes without use before energy saving blanks the display (stored in Home Assistant)."""
+
+  _attr_has_entity_name = True
+  _attr_translation_key = "energy_save_idle"
+  _attr_icon = "mdi:timer-sand"
+  _attr_mode = NumberMode.BOX
+  _attr_entity_category = EntityCategory.CONFIG
+  _attr_native_min_value = MIN_IDLE_MINUTES
+  _attr_native_max_value = MAX_IDLE_MINUTES
+  _attr_native_step = 1
+  _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+  def __init__(self, coordinator: FellowStaggDataUpdateCoordinator) -> None:
+    super().__init__(coordinator)
+    self._attr_unique_id = f"{coordinator.unique_prefix}_energy_save_idle"
+    self._attr_device_info = coordinator.device_info
+
+  @property
+  def available(self) -> bool:
+    return True
+
+  @property
+  def native_value(self) -> int:
+    return self.coordinator.energy_save.idle_minutes
+
+  async def async_set_native_value(self, value: float) -> None:
+    await self.coordinator.energy_save.async_configure(idle_minutes=int(value))

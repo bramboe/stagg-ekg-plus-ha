@@ -26,6 +26,7 @@ Equivalent support for every legacy feature is not guaranteed on 1.2.26. Firmwar
 - Climate entity with Heat/Off, target temperature and coffee/tea presets.
 - Live temperature, kettle state, heating/hold indicators and diagnostic sensors. Heating-rate and time-to-target estimates are calculated from polled temperatures when enough samples are available.
 - Celsius/Fahrenheit, clock display, hold duration, language, pre-boil, ready chime and altitude controls where supported.
+- Optional **Energy saving**: switches the standby clock off when the kettle is unused during chosen hours.
 - Schedule editors and actions over Wi-Fi, with device readback before reporting success.
 - Connection information on entities and transport logging for climate power/temperature commands.
 - Firmware information, explicit upload/switch tools and an optional **Lock firmware** switch.
@@ -116,6 +117,15 @@ Fellow's product names, trademarks and proprietary device firmware remain the pr
 The project supports the open-source community by enabling local Home Assistant interoperability. The integration code is separately distributed under the [MIT License](LICENSE).
 
 **Author:** [bramboe](https://github.com/bramboe)
+
+### Energy saving
+
+Turn on **Energy saving** to blank the standby display while the kettle is unused. Set the daily window with **Energy saving from/until** (default 22:00–07:00, may cross midnight; equal times mean all day) and the idle time with **Energy saving after inactivity** (default 10 minutes).
+
+- The integration sets the kettle's clock mode to Off and later restores your own digital/analog choice. **Clock mode** therefore reads Off while the display is blanked.
+- Lifting the kettle, heating, changing the target temperature, the end of the window or turning the switch off restores the clock. While the kettle stays off its base, the display stays on.
+- With Bluetooth the kettle pushes its state, so lifting is noticed almost immediately. With Wi-Fi only, it takes up to one polling interval (5 seconds by default) and a very short lift can be missed.
+- Home Assistant must be running and connected to the kettle. Turn the switch off before removing the integration, otherwise the clock can stay off.
 
 ### Factory reset and setup again
 

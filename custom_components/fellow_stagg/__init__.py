@@ -32,6 +32,7 @@ from .kettle_ble import KettleBleClient
 from .transport import KettleTransport
 
 from .bricky import BrickySession
+from .energy_save import EnergySaver, energy_save_store
 from .const import (
   CHIME_PRESETS,
   parse_chime_notes,
@@ -153,6 +154,7 @@ class FellowStaggDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any] | No
     self._temp_samples: deque = deque(maxlen=31)  # one sample/second, last 30 seconds
     self._eta_context = None
     self.bricky = BrickySession(self.kettle, self.async_update_listeners)
+    self.energy_save = EnergySaver(self, entry)
 
   def _ble_updated(self) -> None:
     if not hasattr(self, "kettle") or self.data is None:
@@ -1072,6 +1074,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.config_entries.async_update_entry(entry, title="Fellow Stagg")
 
   coordinator = FellowStaggDataUpdateCoordinator(hass, entry)
+  await coordinator.energy_save.async_load()
   try:
     await coordinator.async_config_entry_first_refresh()
   except BaseException:
@@ -1103,6 +1106,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass, coordinator._async_clock_tick, timedelta(minutes=1)
   ))
   await coordinator._maybe_sync_clock(coordinator.data or {})
+  # Every reading can wake the display; the timer covers the idle time and time window.
+  entry.async_on_unload(coordinator.async_add_listener(coordinator.energy_save.evaluate))
+  entry.async_on_unload(async_track_time_interval(
+    hass, coordinator.energy_save.evaluate, timedelta(seconds=30)
+  ))
+  coordinator.energy_save.evaluate()
   # Unhide "Kettle on base" binary sensor so it's visible in the UI
   ent_reg = er.async_get(hass)
   entity_id = ent_reg.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_on_base")
@@ -1120,6 +1129,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coordinator is not None:
       await coordinator.kettle.async_close()
   return unload_ok
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+  await energy_save_store(hass, entry.entry_id).async_remove()
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
   """Migrate config entries to the current version.
