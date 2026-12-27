@@ -256,7 +256,7 @@ class FellowStaggBlockAutoUpdateSwitch(FellowStaggConnectionMixin, CoordinatorEn
 
 
 class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], RestoreEntity, SwitchEntity):
-  """Energy-saving preset: clock display off, hold capped, pre-boil off (see energy_saving.py).
+  """Hold capped and pre-boil off (energy_saving.py), clock off while unused (energy_display.py).
 
   Turning it on remembers the previous values; turning it off puts them back, except for a
   setting the user changed in the meantime. The remembered values are kept in the state's
@@ -289,6 +289,9 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
       self._enabled = True
       saved = last_state.attributes.get("saved_settings") or {}
       self._saved = {k: saved[k] for k in MANAGED_KEYS if k in saved}
+      await self.coordinator.energy_display.async_adopt(saved.get("clock_mode"))
+    # Evaluated once setup has finished; no kettle write happens here.
+    self.coordinator.energy_display.enabled = self._enabled
 
   @property
   def is_on(self) -> bool:
@@ -296,16 +299,15 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
 
   @property
   def extra_state_attributes(self) -> dict[str, Any]:
-    return {**(super().extra_state_attributes or {}), "saved_settings": dict(self._saved)}
+    return {**(super().extra_state_attributes or {}), "saved_settings": dict(self._saved),
+            "clock_off": self.coordinator.energy_display.saved_clock_mode is not None}
 
   async def _async_write(self, changes: dict[str, Any]) -> None:
     kettle, session = self.coordinator.kettle, self.coordinator.session
     self.coordinator.notify_command_sent()
     for key, value in changes.items():
       try:
-        if key == "clock_mode":
-          await kettle.async_set_clock_mode(session, int(value))
-        elif key == "hold_minutes":
+        if key == "hold_minutes":
           await kettle.async_set_hold_duration(session, int(value))
         elif key == "boil":
           await kettle.async_set_boil(session, bool(value))
@@ -328,6 +330,7 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
       raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing")
     await self._async_write(plan_restore(self._saved, current))
     self._saved, self._enabled = {}, False
+    self.coordinator.energy_display.set_enabled(False)
     self.async_write_ha_state()
 
   async def async_turn_on(self, **kwargs: Any) -> None:
@@ -341,6 +344,7 @@ class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntit
       self.async_write_ha_state()
       try:
         await self._async_write(writes)
+        self.coordinator.energy_display.set_enabled(True)
       except HomeAssistantError:
         # Restore only values that still match our preset. If offline, retain
         # the snapshot so turning the switch off later can finish recovery.

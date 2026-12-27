@@ -432,6 +432,9 @@
       },
       "chime_level": {
         "name": "Signaltonstufe"
+      },
+      "energy_saving_idle": {
+        "name": "Energiesparmodus: Display aus nach"
       }
     },
     "button": {
@@ -483,6 +486,12 @@
     "time": {
       "schedule_time": {
         "name": "Zeitplanzeit"
+      },
+      "energy_saving_start": {
+        "name": "Energiesparmodus: Display aus ab"
+      },
+      "energy_saving_end": {
+        "name": "Energiesparmodus: Display aus bis"
       }
     }
   },

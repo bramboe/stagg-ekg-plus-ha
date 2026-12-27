@@ -432,6 +432,9 @@
       },
       "chime_level": {
         "name": "Niveau sonore"
+      },
+      "energy_saving_idle": {
+        "name": "Économie d'énergie : écran éteint après"
       }
     },
     "button": {
@@ -483,6 +486,12 @@
     "time": {
       "schedule_time": {
         "name": "Heure programmée"
+      },
+      "energy_saving_start": {
+        "name": "Économie d'énergie : écran éteint à partir de"
+      },
+      "energy_saving_end": {
+        "name": "Économie d'énergie : écran éteint jusqu'à"
       }
     }
   },
