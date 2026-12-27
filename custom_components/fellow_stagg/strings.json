@@ -116,6 +116,7 @@
     },
     "abort": {
       "already_configured": "This kettle is already configured.",
+      "already_in_progress": "A setup for this kettle is already in progress.",
       "invalid_host": "Invalid host.",
       "not_fellow_stagg": "This device is not a Fellow Stagg kettle.",
       "invalid_discovery_info": "Invalid discovery information.",
@@ -139,16 +140,19 @@
           "polling": "Polling intervals",
           "wifi_setup": "Set up Wi-Fi (Bluetooth)",
           "connection": "Connection",
-          "switch_firmware": "Switch firmware",
-          "upload_firmware": "Upload firmware (recovery)",
-          "factory_reset": "Restore factory settings"
+          "presets": "Brew temperatures (°C)",
+          "advanced": "Advanced"
         }
       },
       "polling": {
         "title": "Polling options",
         "data": {
           "polling_interval_seconds": "Polling interval (seconds)",
-          "polling_interval_countdown_seconds": "Fast polling interval when active (seconds)"
+          "polling_interval_countdown_seconds": "Fast polling interval when active (seconds)",
+          "share_fellow_data": "Share data with Fellow (cloud firmware updates & usage metrics)"
+        },
+        "data_description": {
+          "share_fellow_data": "Off by default. When off, Home Assistant keeps the kettle's firmware-update check disabled. The kettle still sends usage metrics directly to Fellow over your network, and Home Assistant cannot block that traffic — to stop it completely, block qhderznbzup.firmware.fellowproducts.com on your router/DNS or use the kettle over Bluetooth only."
         }
       },
       "wifi_setup": {
@@ -219,6 +223,26 @@
           "chime": "Chime on finish",
           "pre_boil": "Pre-boil",
           "guide": "Brew guide"
+        }
+      },
+      "advanced": {
+        "title": "Advanced",
+        "menu_options": {
+          "switch_firmware": "Switch firmware",
+          "upload_firmware": "Upload firmware (recovery)",
+          "factory_reset": "Restore factory settings"
+        }
+      },
+      "presets": {
+        "title": "Brew temperatures (°C)",
+        "data": {
+          "white_tea": "White tea",
+          "green_tea": "Green tea",
+          "oolong_tea": "Oolong tea",
+          "pour_over_coffee": "Pour-over coffee",
+          "french_press": "French press",
+          "black_tea": "Black tea",
+          "boil": "Boil"
         }
       }
     },
@@ -313,9 +337,6 @@
       "schedule_mode": {
         "name": "Schedule"
       },
-      "screen_name": {
-        "name": "Current screen"
-      },
       "programmed_unit": {
         "name": "Unit type"
       },
@@ -324,9 +345,6 @@
       },
       "firmware_version": {
         "name": "Firmware version"
-      },
-      "boil_point": {
-        "name": "Boiling point"
       },
       "backend": {
         "name": "Connection used"
@@ -343,19 +361,12 @@
       "heating_rate": {
         "name": "Heating rate"
       },
-      "last_command": {
-        "name": "Last command result"
-      },
-      "bricky_status": {
-        "name": "Bricky status",
+      "wifi_status": {
+        "name": "Wi-Fi",
         "state": {
-          "unknown": "Unknown",
-          "starting": "Starting Bricky",
-          "stopping": "Stopping Bricky",
-          "reconnecting": "Kettle restarting — reconnecting",
-          "assumed_active": "Probably active",
-          "assumed_inactive": "Probably inactive",
-          "uncertain": "Result uncertain"
+          "connected": "Connected",
+          "disconnected": "Disconnected",
+          "not_configured": "Not configured"
         }
       }
     },
@@ -371,6 +382,9 @@
       },
       "no_water": {
         "name": "No water"
+      },
+      "update_staged": {
+        "name": "Firmware update staged"
       }
     },
     "select": {
@@ -418,9 +432,6 @@
       },
       "chime_level": {
         "name": "Chime level"
-      },
-      "energy_save_idle": {
-        "name": "Energy saving after inactivity"
       }
     },
     "button": {
@@ -441,9 +452,18 @@
       },
       "play_rick": {
         "name": "Play Rick"
+      },
+      "play_mario": {
+        "name": "Play Mario"
+      },
+      "play_happy_birthday": {
+        "name": "Play Happy Birthday"
       }
     },
     "switch": {
+      "energy_saving": {
+        "name": "Energy saving"
+      },
       "sync_clock": {
         "name": "Sync clock"
       },
@@ -458,20 +478,11 @@
       },
       "block_auto_update": {
         "name": "Block auto-updates"
-      },
-      "energy_save": {
-        "name": "Energy saving"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Schedule time"
-      },
-      "energy_save_start": {
-        "name": "Energy saving from"
-      },
-      "energy_save_end": {
-        "name": "Energy saving until"
       }
     }
   },
@@ -558,6 +569,25 @@
     "firmware_staged": {
       "title": "Firmware {staged} is stored on the kettle",
       "description": "The kettle runs {running}; partition {partition} contains {staged}, which may start after a restart. Turn on the **Lock firmware** switch to have Home Assistant switch the kettle back to its pinned firmware (over the legacy HTTP CLI) whenever it updates itself. A router rule that blocks the kettle's internet while keeping local Wi-Fi is more reliable if you can set one."
+    },
+    "wifi_offline": {
+      "title": "Wi-Fi offline — kettle running on Bluetooth",
+      "fix_flow": {
+        "step": {
+          "setup_wifi": {
+            "title": "Reconnect Wi-Fi",
+            "description": "The kettle is running on Bluetooth because its Wi-Fi isn't reachable. Put the kettle in Wi-Fi setup mode from its menu and keep the Fellow app closed, then enter a network below. Home Assistant sends it to the kettle over Bluetooth; nothing goes through Fellow's servers. 2.4 GHz only.",
+            "data": {
+              "ssid": "Network name (SSID)",
+              "password": "Password"
+            }
+          }
+        },
+        "error": {
+          "ble_unreachable": "Couldn't reach the kettle over Bluetooth. Make sure it's awake, nearby, and in Wi-Fi setup mode, then try again.",
+          "provision_failed": "Setting up Wi-Fi failed. Check the network name and password (2.4 GHz only) and try again."
+        }
+      }
     }
   },
   "selector": {
@@ -573,6 +603,20 @@
         "retry": "Try Bluetooth again",
         "manual": "Enter Wi-Fi address instead"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Could not confirm {setting}. Check the preset and reconnect before restoring it."
+    },
+    "settings_missing": {
+      "message": "Settings unavailable. Reconnect and try again. Saved values are retained."
+    },
+    "off_failed": {
+      "message": "Off was not confirmed ({stage}). Check the kettle and switch it off manually if needed."
+    },
+    "heat_failed": {
+      "message": "Heating was not confirmed. Check the water level, connection and kettle before retrying."
     }
   }
 }

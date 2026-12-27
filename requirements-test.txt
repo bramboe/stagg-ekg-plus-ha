@@ -1,0 +1,9 @@
+homeassistant==2026.10.0
+aiohttp
+bleak-retry-connector==4.7.1
+aiousbwatcher==1.1.2
+serialx==1.11.0
+aiohasupervisor==0.6.0
+bluetooth-auto-recovery==1.6.4
+pytest
+ruff

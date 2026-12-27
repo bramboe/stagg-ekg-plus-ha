@@ -5,7 +5,7 @@ import asyncio
 import re
 import math
 
-from .protocol import CommandUncertain, UnsupportedCapability
+from .protocol import CommandUncertain, UnsupportedCapability, native_firmware_supported
 
 
 class WifiControls:
@@ -14,8 +14,8 @@ class WifiControls:
             raise UnsupportedCapability("This action requires 1.2.26 Wi-Fi; BLE-only is unsupported")
         info = await self.legacy.async_get_partitions(session)
         version = (info or {}).get("current_version")
-        if not isinstance(version, str) or not re.fullmatch(r"1\.2\.26(?:\s+C)?", version.strip()):
-            raise UnsupportedCapability("This action is validated only on firmware 1.2.26")
+        if not native_firmware_supported(version):
+            raise UnsupportedCapability("This action requires firmware 1.2.26 or a newer 1.2.x build")
 
     async def async_set_existing_schedule_mode(self, session, mode):
         if mode not in ("off", "once", "daily"):

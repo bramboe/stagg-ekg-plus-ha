@@ -6,7 +6,6 @@ from datetime import time
 
 from homeassistant.components.time import TimeEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -25,11 +24,7 @@ async def async_setup_entry(
 ) -> None:
   """Set up schedule time entity."""
   coordinator: FellowStaggDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-  async_add_entities([
-    FellowStaggScheduleTimeEntity(coordinator),
-    FellowStaggEnergySaveTime(coordinator, "start"),
-    FellowStaggEnergySaveTime(coordinator, "end"),
-  ])
+  async_add_entities([FellowStaggScheduleTimeEntity(coordinator)])
 
 
 class FellowStaggScheduleTimeEntity(
@@ -71,32 +66,3 @@ class FellowStaggScheduleTimeEntity(
     )
     self.coordinator.last_schedule_time = {"hour": hour, "minute": minute}
     self.async_write_ha_state()
-
-
-class FellowStaggEnergySaveTime(
-  FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], TimeEntity
-):
-  """Start or end of the daily energy saving window (stored in Home Assistant)."""
-
-  _attr_has_entity_name = True
-  _attr_should_poll = False
-  _attr_entity_category = EntityCategory.CONFIG
-
-  def __init__(self, coordinator: FellowStaggDataUpdateCoordinator, key: str) -> None:
-    super().__init__(coordinator)
-    self._key = key
-    self._attr_translation_key = f"energy_save_{key}"
-    self._attr_icon = "mdi:weather-night" if key == "start" else "mdi:weather-sunset-up"
-    self._attr_unique_id = f"{coordinator.unique_prefix}_energy_save_{key}"
-    self._attr_device_info = coordinator.device_info
-
-  @property
-  def available(self) -> bool:
-    return True
-
-  @property
-  def native_value(self) -> time:
-    return getattr(self.coordinator.energy_save, self._key)
-
-  async def async_set_value(self, value: time) -> None:
-    await self.coordinator.energy_save.async_configure(**{self._key: value})

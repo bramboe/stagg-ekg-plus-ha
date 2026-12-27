@@ -76,7 +76,7 @@ class FellowStaggClimate(
         super()._handle_coordinator_update()
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the unit currently set on the kettle hardware."""
         return self.coordinator.temperature_unit
 
@@ -88,7 +88,7 @@ class FellowStaggClimate(
         is a clean 1° step; in °C we offer 0.5° so the user gets finer-than-1°
         control (each request maps to the nearest whole °F, ~0.56 °C apart).
         """
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             return 1.0
         return 0.5
 
@@ -101,6 +101,32 @@ class FellowStaggClimate(
     def max_temp(self) -> float:
         """Return maximum temperature."""
         return self.coordinator.max_temp
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        kettle = self.coordinator.kettle
+        ble = kettle.ble
+        bluetooth = "not_configured"
+        if ble:
+            bluetooth = "connected" if ble.fresh else (
+                "stale" if ble.client and ble.client.is_connected else "disconnected"
+            )
+        return {
+            **(super().extra_state_attributes or {}),
+            "stagg_wifi": kettle.wifi_status,
+            "stagg_bluetooth": bluetooth,
+            "stagg_firmware": data.get("firmware_version"),
+            "stagg_power_control": kettle.can_control_power,
+            "stagg_settings": kettle.supports_preferences,
+            "stagg_presets_c": self.coordinator.brew_presets,
+            "stagg_hold": data.get("hold"),
+            "stagg_hold_elapsed": data.get("hold_elapsed_minutes"),
+            "stagg_hold_minutes": data.get("hold_minutes"),
+            "stagg_eta": data.get("eta_seconds"),
+            "stagg_lifted": data.get("lifted"),
+            "stagg_no_water": data.get("no_water") or data.get("mode") == "S_NOWATER",
+        }
 
     @property
     def is_on(self) -> bool | None:
@@ -134,8 +160,8 @@ class FellowStaggClimate(
             return HVACAction.HEATING
             
         # Fallback logic if mode is generic but temperature is rising
-        current_temp = self.current_temperature
-        target_temp = self.target_temperature
+        current_temp = self.native_current_temperature
+        target_temp = self.native_target_temperature
         if self.is_on and current_temp is not None and target_temp is not None:
             if target_temp - current_temp > 0.5:
                 return HVACAction.HEATING
@@ -146,7 +172,7 @@ class FellowStaggClimate(
         return HVACAction.OFF
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return current temperature in native units."""
         if not self.coordinator.data:
             return None
@@ -154,12 +180,12 @@ class FellowStaggClimate(
         if temp_c is None:
             return None
         
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             return round((temp_c * 1.8) + 32.0, 1)
         return round(temp_c, 1)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return target temperature in native units, snapped to the step grid.
 
         The kettle stores the target in whole °F, so a request like 79 °C comes
@@ -172,12 +198,19 @@ class FellowStaggClimate(
         if temp_c is None:
             return None
 
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             display = (temp_c * 1.8) + 32.0
         else:
             display = temp_c
         step = self.target_temperature_step
         return round(round(display / step) * step, 1)
+
+    # HA < 2026.11 only knows the un-prefixed names; alias them there so older
+    # installs keep working without tripping the deprecation warning on 2026.11+.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Select a brew preset (stored), setting the target temperature to match.
@@ -188,12 +221,12 @@ class FellowStaggClimate(
             self._attr_preset_mode = PRESET_NONE
             self.async_write_ha_state()
             return
-        temp_c = BREW_PRESETS_C.get(preset_mode)
+        temp_c = self.coordinator.brew_presets.get(preset_mode)
         if temp_c is None:
             raise ValueError(f"Unknown preset: {preset_mode}")
         async with self._command_lock:
             await self.coordinator.kettle.async_set_temperature(
-                self.coordinator.session, int(temp_c)
+                self.coordinator.session, temp_c
             )
             self._attr_preset_mode = preset_mode
             self.coordinator.notify_command_sent()
@@ -205,8 +238,10 @@ class FellowStaggClimate(
         """Set HVAC mode."""
         if hvac_mode == HVACMode.OFF:
             await self.async_turn_off()
-        else:
+        elif hvac_mode == HVACMode.HEAT:
             await self.async_turn_on()
+        else:
+            raise ValueError("Unsupported kettle mode")
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
@@ -217,18 +252,17 @@ class FellowStaggClimate(
         # Convert the requested temperature to Celsius without rounding to a whole
         # degree — async_set_temperature rounds at the °F step, preserving the 0.5 °C
         # selection as the nearest achievable Fahrenheit value.
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             temp_c = (temperature - 32.0) / 1.8
         else:
             temp_c = temperature
 
         async with self._command_lock:
-            # A manual temperature change clears the stored brew preset.
-            self._attr_preset_mode = PRESET_NONE
             await self.coordinator.kettle.async_set_temperature(
                 self.coordinator.session,
                 temp_c,
             )
+            self._attr_preset_mode = PRESET_NONE
             self.coordinator.log_transport_action(self.entity_id, "set the target temperature")
             self.coordinator.notify_command_sent()
             self.async_write_ha_state()
@@ -238,7 +272,10 @@ class FellowStaggClimate(
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the kettle on (Heat mode)."""
         async with self._command_lock:
-            await self.coordinator.kettle.async_set_power(self.coordinator.session, True)
+            try:
+                await self.coordinator.kettle.async_set_power(self.coordinator.session, True)
+            except Exception as err:
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="heat_failed") from err
             self.coordinator.log_transport_action(self.entity_id, "turned on")
             self.coordinator.notify_command_sent()
             self.async_write_ha_state()
@@ -260,9 +297,8 @@ class FellowStaggClimate(
                 source = record.get("source_state")
                 _LOGGER.warning("Kettle Off failed: stage=%s source=%s error=%s", stage, source, type(err).__name__)
                 raise HomeAssistantError(
-                    f"Kettle Off could not be confirmed (stage={stage}, state={source}, "
-                    f"error={type(err).__name__}). No further command was sent. "
-                    "Check the kettle and download integration diagnostics."
+                    translation_domain=DOMAIN, translation_key="off_failed",
+                    translation_placeholders={"stage": str(stage)}
                 ) from err
             self.coordinator.log_transport_action(self.entity_id, "turned off")
             self.coordinator.notify_command_sent()

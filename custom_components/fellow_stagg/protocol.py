@@ -10,6 +10,22 @@ B1, B4, B5, B6, B7 = (f"2291c4b{i}-5d7f-4477-a88b-b266edb97142" for i in (1, 4, 
 STATES = {0: "S_OFF", 1: "S_STARTUPTOTEMPR", 5: "S_HEAT", 7: "S_HOLD", 8: "S_NOWATER"}
 
 
+def native_firmware_supported(version) -> bool:
+    """True for 1.2.26 and newer 1.2.x builds (e.g. 1.2.28).
+
+    1.2.26 is the physically validated baseline; later 1.2.x builds keep its
+    native HTTP/BLE records, so writes are allowed there too. Destructive
+    actions (factory reset, firmware upload) keep their exact 1.2.26 check.
+    """
+    if not isinstance(version, (str, bytes)):
+        return False
+    if isinstance(version, bytes):
+        version = version.decode("ascii", "ignore")
+    parts = version.split()
+    match = re.fullmatch(r"1\.2\.(\d+)", parts[0]) if parts else None
+    return bool(match and int(match.group(1)) >= 26)
+
+
 class ProtocolError(ValueError):
     """Malformed or unsupported device response."""
 
@@ -66,6 +82,16 @@ def temperature_payload(temp_c: float) -> bytes:
     raw = bytearray(17)
     struct.pack_into("<H", raw, 0, 2)
     struct.pack_into("<H", raw, 4, 0x8000 | round(temp_c * 2))
+    return bytes(raw)
+
+
+def fahrenheit_temperature_payload(temp_f: int) -> bytes:
+    """Whole-degree Fahrenheit target; firmware 1.1.x stores it exactly."""
+    if type(temp_f) is not int or not 104 <= temp_f <= 212:
+        raise ValueError("Temperature must be between 104 and 212 Fahrenheit")
+    raw = bytearray(17)
+    struct.pack_into("<H", raw, 0, 2)
+    struct.pack_into("<H", raw, 4, temp_f)
     return bytes(raw)
 
 
@@ -156,10 +182,14 @@ def decode_native_status(raw: dict) -> dict:
         return float(value)
     # Live 1.2.26 capture with the kettle lifted: {"temp":nan,...}.
     lifted = isinstance(raw["temp"], float) and math.isnan(raw["temp"])
+    # `timestamp` is the kettle's own clock for this record (firmware 1.2.26 emits it in /temp).
+    # Surfaced for diagnostics only; its exact unit is unconfirmed, so no behaviour is gated on
+    # it. When it stops advancing across polls while the kettle reports live, its loop has stalled.
     return {"current_temp": None if lifted else temp("temp", 0, 120), "lifted": lifted,
             "target_temp": temp("temp_set", 40, 100),
             "mode": mode, "power": False if mode == "S_OFF" else True if mode in STATES.values() and mode != "S_NOWATER" else None,
-            "hold": mode == "S_HOLD", "no_water": mode == "S_NOWATER", "pwm": raw.get("pwm")}
+            "hold": mode == "S_HOLD", "no_water": mode == "S_NOWATER", "pwm": raw.get("pwm"),
+            "device_timestamp": raw.get("timestamp")}
 
 
 EXTENDED_FIELDS = {

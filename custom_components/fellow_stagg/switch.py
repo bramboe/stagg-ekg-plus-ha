@@ -1,6 +1,7 @@
 """Switches for Fellow Stagg EKG Pro over HTTP CLI."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -16,6 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import FellowStaggDataUpdateCoordinator
 from .entity import FellowStaggConnectionMixin
 from .const import DOMAIN
+from .energy_saving import MANAGED_KEYS, plan_enable, plan_restore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,14 +31,16 @@ async def async_setup_entry(
   coordinator: FellowStaggDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
   entities = [
     FellowStaggClockSyncSwitch(coordinator),
-    FellowStaggEnergySaveSwitch(coordinator),
     FellowStaggPreBoilSwitch(coordinator),
     FellowStaggChimeSwitch(coordinator),
+    FellowStaggEnergySavingSwitch(coordinator),
+    # Block auto-update (otadis) works over Wi-Fi HTTP and the 1.2.26 BLE console, so it is
+    # offered in every mode; its `available` reflects the live transport capability.
+    FellowStaggBlockAutoUpdateSwitch(coordinator),
   ]
   if not coordinator.is_ble_only:
     # Firmware controls require HTTP.
     entities.append(FellowStaggRevertFirmwareUpdatesSwitch(coordinator))
-    entities.append(FellowStaggBlockAutoUpdateSwitch(coordinator))
   async_add_entities(entities)
 
 
@@ -74,41 +78,6 @@ class FellowStaggClockSyncSwitch(FellowStaggConnectionMixin, CoordinatorEntity[F
   async def async_turn_off(self, **kwargs: Any) -> None:
     self.coordinator.sync_clock_enabled = False
     await self.coordinator.async_request_refresh()
-
-
-class FellowStaggEnergySaveSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], SwitchEntity):
-  """Switch the standby clock off while the kettle is unused (stored in Home Assistant)."""
-
-  _attr_has_entity_name = True
-  _attr_translation_key = "energy_save"
-  _attr_icon = "mdi:power-sleep"
-  _attr_entity_category = EntityCategory.CONFIG
-
-  def __init__(self, coordinator: FellowStaggDataUpdateCoordinator) -> None:
-    super().__init__(coordinator)
-    self._attr_unique_id = f"{coordinator.unique_prefix}_energy_save"
-    self._attr_device_info = coordinator.device_info
-
-  @property
-  def available(self) -> bool:
-    return True  # a Home Assistant setting: editable while the kettle is offline
-
-  @property
-  def is_on(self) -> bool:
-    return self.coordinator.energy_save.enabled
-
-  @property
-  def extra_state_attributes(self) -> dict[str, Any]:
-    return {
-      **(super().extra_state_attributes or {}),
-      "display_off": self.coordinator.energy_save.saved_clock_mode is not None,
-    }
-
-  async def async_turn_on(self, **kwargs: Any) -> None:
-    await self.coordinator.energy_save.async_configure(enabled=True)
-
-  async def async_turn_off(self, **kwargs: Any) -> None:
-    await self.coordinator.energy_save.async_configure(enabled=False)
 
 
 class FellowStaggPreBoilSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], SwitchEntity):
@@ -237,12 +206,14 @@ class FellowStaggRevertFirmwareUpdatesSwitch(FellowStaggConnectionMixin, Coordin
 class FellowStaggBlockAutoUpdateSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], RestoreEntity, SwitchEntity):
   """Ask the kettle to stop checking Fellow for firmware updates (the `otadis` setting).
 
-  This writes the setting behind the kettle's on-screen "Auto update" toggle. It is best effort:
-  the kettle only passes the choice to Fellow's server on its next check and does not refuse an
-  update locally, so Fellow can still push one. 1.2.x firmware returns no CLI output, so the value
-  can't be read back — the switch stores the intent and survives HA restarts. For a hard stop use
-  Lock firmware or a router rule that blocks the kettle's internet. 1.2.x firmware only; older
-  firmware has no such setting and ignores it.
+  This writes the setting behind the kettle's on-screen "Auto update" toggle, over the Wi-Fi HTTP
+  CLI or the 1.2.26 Bluetooth console, whichever the entry uses. It is best effort: the kettle only
+  passes the choice to Fellow's server on its next check and does not refuse an update locally, so
+  Fellow can still push one. 1.2.x firmware returns no console output, so the value can't be read
+  back — the switch stores the intent and survives HA restarts. It only affects firmware updates,
+  not the usage metrics the kettle sends to Fellow (see README, Diagnostics and privacy). For a hard stop use Lock
+  firmware or a router rule that blocks the kettle's internet. 1.2.x firmware only; older firmware
+  has no such setting and ignores it.
   """
 
   _attr_has_entity_name = True
@@ -256,6 +227,10 @@ class FellowStaggBlockAutoUpdateSwitch(FellowStaggConnectionMixin, CoordinatorEn
     self._attr_unique_id = f"{coordinator.unique_prefix}_block_auto_update"
     self._attr_device_info = coordinator.device_info
     self._blocked = False
+
+  @property
+  def available(self) -> bool:
+    return super().available and self.coordinator.kettle.supports_block_auto_update
 
   async def async_added_to_hass(self) -> None:
     await super().async_added_to_hass()
@@ -278,3 +253,107 @@ class FellowStaggBlockAutoUpdateSwitch(FellowStaggConnectionMixin, CoordinatorEn
     await self.coordinator.kettle.async_block_auto_update(self.coordinator.session, False)
     self._blocked = False
     self.async_write_ha_state()
+
+
+class FellowStaggEnergySavingSwitch(FellowStaggConnectionMixin, CoordinatorEntity[FellowStaggDataUpdateCoordinator], RestoreEntity, SwitchEntity):
+  """Energy-saving preset: clock display off, hold capped, pre-boil off (see energy_saving.py).
+
+  Turning it on remembers the previous values; turning it off puts them back, except for a
+  setting the user changed in the meantime. The remembered values are kept in the state's
+  attributes, so they survive HA restarts. Wi-Fi and Bluetooth are left alone, so the kettle
+  stays controllable from Home Assistant.
+  """
+
+  _attr_has_entity_name = True
+  _attr_translation_key = "energy_saving"
+  _attr_icon = "mdi:leaf"
+  _attr_entity_category = EntityCategory.CONFIG
+  _attr_should_poll = False
+
+  def __init__(self, coordinator: FellowStaggDataUpdateCoordinator) -> None:
+    super().__init__(coordinator)
+    self._attr_unique_id = f"{coordinator.unique_prefix}_energy_saving"
+    self._attr_device_info = coordinator.device_info
+    self._enabled = False
+    self._saved: dict[str, Any] = {}
+    self._preset_lock = asyncio.Lock()
+
+  @property
+  def available(self) -> bool:
+    return super().available and self.coordinator.kettle.supports_preferences
+
+  async def async_added_to_hass(self) -> None:
+    await super().async_added_to_hass()
+    last_state = await self.async_get_last_state()
+    if last_state is not None and last_state.state == STATE_ON:
+      self._enabled = True
+      saved = last_state.attributes.get("saved_settings") or {}
+      self._saved = {k: saved[k] for k in MANAGED_KEYS if k in saved}
+
+  @property
+  def is_on(self) -> bool:
+    return self._enabled
+
+  @property
+  def extra_state_attributes(self) -> dict[str, Any]:
+    return {**(super().extra_state_attributes or {}), "saved_settings": dict(self._saved)}
+
+  async def _async_write(self, changes: dict[str, Any]) -> None:
+    kettle, session = self.coordinator.kettle, self.coordinator.session
+    self.coordinator.notify_command_sent()
+    for key, value in changes.items():
+      try:
+        if key == "clock_mode":
+          await kettle.async_set_clock_mode(session, int(value))
+        elif key == "hold_minutes":
+          await kettle.async_set_hold_duration(session, int(value))
+        elif key == "boil":
+          await kettle.async_set_boil(session, bool(value))
+        actual = await kettle.async_read_preferences(session)
+        if actual.get(key) != value:
+          raise ValueError("Setting not confirmed")
+      except Exception as err:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="preset_failed",
+                                 translation_placeholders={"setting": key}) from err
+
+  async def _read(self):
+    try:
+      return await self.coordinator.kettle.async_read_preferences(self.coordinator.session)
+    except Exception as err:
+      raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing") from err
+
+  async def _restore(self):
+    current = await self._read()
+    if any(current.get(key) is None for key in self._saved):
+      raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing")
+    await self._async_write(plan_restore(self._saved, current))
+    self._saved, self._enabled = {}, False
+    self.async_write_ha_state()
+
+  async def async_turn_on(self, **kwargs: Any) -> None:
+    async with self._preset_lock:
+      if self._enabled:
+        return
+      writes, saved = plan_enable(await self._read())
+      if not saved:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_missing")
+      self._saved, self._enabled = saved, True
+      self.async_write_ha_state()
+      try:
+        await self._async_write(writes)
+      except HomeAssistantError:
+        # Restore only values that still match our preset. If offline, retain
+        # the snapshot so turning the switch off later can finish recovery.
+        await self._restore()
+        raise
+      finally:
+        await self.coordinator.async_request_refresh()
+
+  async def async_turn_off(self, **kwargs: Any) -> None:
+    async with self._preset_lock:
+      if not self._enabled:
+        return
+      try:
+        await self._restore()
+      finally:
+        await self.coordinator.async_request_refresh()

@@ -29,6 +29,9 @@ _ESP_APP_DESC_MAGIC = 0xABCD5432  # marks the app-description struct at offset 0
 EKG_PROJECT_NAME = "ekg-firmware"
 
 
+_OFF_MODES = frozenset({"S_OFF", "S_HEATOFF"})
+
+
 class FirmwareImageError(ValueError):
   """Raised when a file is not a valid Fellow Stagg firmware image."""
 
@@ -246,7 +249,7 @@ class KettleHttpClient:
 
     data: dict[str, Any] = {
       "raw": body,
-      "power": self._parse_power(mode),
+      "power": None if self._parse_no_water(body) else self._parse_power(mode),
       "hold": self._parse_hold(mode),
       "hold_minutes": hold_minutes,
       "mode": mode,
@@ -283,14 +286,32 @@ class KettleHttpClient:
 
   async def async_set_power(self, session: ClientSession, power_on: bool) -> None:
     async with self._write_lock:
-      state = self._parse_mode(await self._cli_command(session, "state"))
-      if not state:
+      async def read_mode():
+        body = await self._cli_command(session, "state")
+        if power_on and (self._parse_no_water(body) or self._parse_lifted(body)):
+          raise ValueError("Check kettle and water level before heating")
+        return self._parse_mode(body)
+
+      state = await read_mode()
+      if not state or (power_on and self._parse_power(state) is None):
         raise ValueError("Fresh legacy state is required before power control")
       if self._parse_power(state) is power_on:
         return
+      if power_on and state.split("+")[0] == "S_HEATOFF":
+        # From an expired hold, only S_Off is confirmed to work; go through S_OFF
+        # first so S_Heat starts from the state it is known to work from.
+        await self._cli_command(session, "setstate S_Off")
+        for _ in range(5):
+          if await read_mode() == "S_OFF":
+            break
+          await asyncio.sleep(0.5)
+        else:
+          raise ValueError("Kettle did not leave S_HEATOFF; power-on not sent")
       await self._cli_command(session, "setstate S_Heat" if power_on else "setstate S_Off")
       for _ in range(5):
-        state = self._parse_mode(await self._cli_command(session, "state"))
+        state = await read_mode()
+        if power_on and self._parse_power(state) is None:
+          raise ValueError("Unknown or fault state after heat request")
         if self._parse_power(state) is power_on:
           return
         await asyncio.sleep(0.5)
@@ -454,7 +475,7 @@ class KettleHttpClient:
   def _parse_pwmprt(body: str) -> dict[str, Any]:
     res = {"tempr": None, "setp": None, "out": None, "err": None, "integral": None, "cnt": None}
     if not body: return res
-    for key in res.keys():
+    for key in res:
         m = re.search(rf"\b{key}\s+([-\d.]+)", body, re.IGNORECASE)
         if m: res[key] = float(m.group(1)) if key != "cnt" else int(m.group(1))
     return res
@@ -542,14 +563,22 @@ class KettleHttpClient:
 
   @staticmethod
   def _parse_power(mode: str | None) -> bool | None:
-    return mode != "S_OFF" if mode else None
+    # S_HEATOFF is what the kettle reports once the hold timer has expired: the
+    # element is off and the water cools, so it counts as powered off (issue #21).
+    if not mode: return None
+    base = mode.split("+")[0]
+    if base in _OFF_MODES:
+      return False
+    if base in {"S_HEAT", "S_HOLD", "S_STARTUPTOTEMPR", "S_STANDBY", "S_BOIL"}:
+      return True
+    return None
 
   @staticmethod
   def _parse_hold(mode: str | None) -> bool | None:
     if not mode: return None
     base = mode.split("+")[0] if "+" in mode else mode
     if base == "S_HOLD": return True
-    if base in {"S_HEAT", "S_OFF", "S_STANDBY", "S_STARTUPTOTEMPR"}: return False
+    if base in {"S_HEAT", "S_OFF", "S_HEATOFF", "S_STANDBY", "S_STARTUPTOTEMPR"}: return False
     return None
 
   @staticmethod

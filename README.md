@@ -1,10 +1,27 @@
 # Fellow Stagg EKG Pro — Home Assistant
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/bramboe?frequency=one-time) [![Sponsor bunq.me](https://img.shields.io/badge/Sponsor-bunq.me-2E9AD0)](https://bunq.me/bramboe)
+
 ![Fellow Coffee logo](https://raw.githubusercontent.com/bramboe/stagg-ekg-plus-ha/main/branding/icon.svg)
 
 Local Home Assistant integration for the **Fellow Stagg EKG Pro**, using Wi-Fi, Bluetooth or both. Control temperature, view live kettle status and use the settings supported by your firmware and connection. No cloud account is required by the integration.
 
-**Current version: 0.6.5.** The older **Stagg EKG+** is a different model and is not supported.
+**Beta 1.5.0b5.** The older **Stagg EKG+** is a different model and is not supported.
+
+## Dashboard and brew presets
+
+After installing the beta, restart Home Assistant and reload the dashboard. Add **Fellow Stagg EKG Pro** in the card picker or use the following YAML, replacing the example entity with your kettle's climate entity.
+
+```yaml
+type: custom:fellow-stagg-card
+entity: climate.fellow_stagg_ekg_pro_kettle
+```
+
+The card loads locally. It shows the current and target temperatures, estimated heating time when available, hold setting and connection details. When the integration observes heating transition to hold, the card estimates elapsed minutes against the configured hold duration. Otherwise it shows the duration alone. Expand **Connection** for Wi-Fi, Bluetooth and firmware. Wi-Fi can pause during heating. A stale reading means there is no recent confirmation from that transport.
+
+Use **Configure → Brew temperatures** to adjust the presets per kettle in °C. Selecting a preset changes the target. Starting heat is a separate action. The service `fellow_stagg.heat_to` combines the two commands and accepts half degrees. Legacy kettles round to the nearest whole °F.
+
+If energy saving cannot restore settings, reconnect the kettle and switch energy saving off again. The integration checks the current settings first to preserve manual changes. Firmware switches require a matching active partition and version before reporting success.
 
 ## Why this HACS update is needed
 
@@ -26,7 +43,7 @@ Equivalent support for every legacy feature is not guaranteed on 1.2.26. Firmwar
 - Climate entity with Heat/Off, target temperature and coffee/tea presets.
 - Live temperature, kettle state, heating/hold indicators and diagnostic sensors. Heating-rate and time-to-target estimates are calculated from polled temperatures when enough samples are available.
 - Celsius/Fahrenheit, clock display, hold duration, language, pre-boil, ready chime and altitude controls where supported.
-- Optional **Energy saving**: switches the standby clock off when the kettle is unused during chosen hours.
+- **Energy saving** switch: clock display off, shorter hold and pre-boil off in one go, restored when you turn it off.
 - Schedule editors and actions over Wi-Fi, with device readback before reporting success.
 - Connection information on entities and transport logging for climate power/temperature commands.
 - Firmware information, explicit upload/switch tools and an optional **Lock firmware** switch.
@@ -39,7 +56,7 @@ Availability depends on the detected backend. Unsupported controls remain unavai
 | Mode | Requirements | Behavior |
 |---|---|---|
 | **Wi-Fi** | Kettle HTTP URL reachable from Home Assistant | Uses the legacy CLI when usable; otherwise detects native HTTP. Firmware 1.2.26 has no supported Wi-Fi power control. |
-| **Bluetooth** | Reachable Home Assistant Bluetooth adapter or active ESPHome Bluetooth Proxy | Live status, target, units and preferences; guarded power control on firmware 1.2.26. No kettle HTTP traffic or Wi-Fi provisioning by this integration. |
+| **Bluetooth** | Reachable Home Assistant Bluetooth adapter or active ESPHome Bluetooth Proxy | Live status, target, units and preferences; guarded power control on firmware 1.1.x and 1.2.26. No kettle HTTP traffic or Wi-Fi provisioning by this integration. |
 | **Automatic** | Wi-Fi URL and Bluetooth address | Uses fresh BLE status and supported BLE controls; HTTP provides additional available capabilities, including planning and firmware tools. |
 
 **For firmware 1.2.26, use Automatic or Bluetooth for on/off control.** Observations recorded in this repository show Wi-Fi dropping during heating and holding, returning after the kettle is switched off. Native HTTP power commands are unsupported. Automatic mode retains Wi-Fi features when the kettle is reachable over HTTP.
@@ -50,7 +67,7 @@ Home Assistant chooses the reachable connectable Bluetooth adapter/proxy. ESPHom
 
 | Firmware | Supported path and limitations |
 |---|---|
-| **1.1.x with usable CLI** | Legacy Wi-Fi controls, schedules, clock synchronization and supported extras. BLE writes are disabled. |
+| **1.1.x with usable CLI** | Legacy Wi-Fi controls, schedules, clock synchronization and supported extras. BLE status, power, settings, schedules and sounds other than `rick`, tested on 1.1.76SSP only. Bricky, screen refresh and auto-update blocking stay disabled over BLE. |
 | **1.2.24 with muted CLI** | No guaranteed control or recovery path. Native endpoints are unvalidated. Compatible BLE status may be readable, but writes are disabled. |
 | **1.2.26** | Native HTTP status/settings and Wi-Fi planning; BLE status/settings/power, planning and sounds. Physical acceptance remains incomplete for some operations. |
 
@@ -76,6 +93,18 @@ For schedules, choose **Schedule mode**, **Schedule time** and **Schedule temper
 
 On firmware 1.2.26, applying a plan works over BLE or Wi-Fi and requires standby. The integration disables planning, writes and verifies time/temperature, then activates the requested mode. There is **no minimum lead time**; a plan at the current kettle time may trigger immediately. Readback exposes enabled/time/temperature, but cannot distinguish Once from Daily: check the physical repeat setting. After applying over Wi-Fi, the integration also attempts to restore the standby clock display; a display failure is recorded without resending the plan. Bluetooth-only scheduling uses the same disable/write/verify/enable sequence. Once/Daily remains a requested mode, not a verified device reading; the firmware exposes only enabled/time/temperature.
 
+### Energy saving
+
+The **Energy saving** switch changes three settings and remembers their previous values:
+
+- **Clock display off.** With the clock off, the kettle turns its backlight off after a while in standby. With a clock shown, the display stays lit.
+- **Hold at most 15 minutes.** Hold keeps the heater cycling to keep the water warm, which uses far more energy than the electronics. A shorter hold or Off is kept as it is.
+- **Pre-boil off.** Pre-boil first brings the water to 100 °C and lets it cool to your target.
+
+Turning the switch off puts the previous values back. A setting you changed yourself while energy saving was on is left as you set it. The remembered values survive Home Assistant restarts.
+
+Wi-Fi and Bluetooth are not touched, so the kettle stays controllable from Home Assistant. Firmware 1.2.26 also has a deeper light-sleep mode, but it only starts with Wi-Fi off and no Bluetooth connection, which would take the kettle out of Home Assistant's reach; the switch does not use it.
+
 If an action reports an uncertain result, inspect the kettle before sending another command. A failed schedule operation can leave a partially changed plan.
 
 ## Power behavior
@@ -92,9 +121,9 @@ BLE requests a **500 ms** status interval on firmware 1.2.26. Duplicate/out-of-o
 
 ## Firmware tools
 
-**Configure → Upload firmware** and `fellow_stagg.install_firmware` support a detected legacy CLI or verified native HTTP firmware **1.2.26**, with fresh standby checks. Files receive size/header checks; authenticity and recovery are not guaranteed. Upload success requires the requested version on the other OTA partition after reboot. Bluetooth-only upload is unsupported.
+**Configure → Advanced → Upload firmware** and `fellow_stagg.install_firmware` support a detected legacy CLI or verified native HTTP firmware **1.2.26**, with fresh standby checks. Files receive size/header checks; authenticity and recovery are not guaranteed. Upload success requires the requested version on the other OTA partition after reboot. Bluetooth-only upload is unsupported.
 
-**Configure → Switch firmware** requires a usable legacy CLI, a bootable alternative partition, confirmation and standby checks. It is unavailable on native HTTP, even though automatic Lock firmware reversion has a separate path there.
+**Configure → Advanced → Switch firmware** requires a usable legacy CLI, a bootable alternative partition, confirmation and standby checks. It is unavailable on native HTTP, even though automatic Lock firmware reversion has a separate path there.
 
 **Lock firmware** pins the running OTA partition and attempts to switch back if the kettle boots another partition. It uses HTTP, including a blind CLI command path when the normal CLI is muted, with boot-partition readback. It has a ten-minute cooldown and a limit of three attempts per 24 hours in the running coordinator. It does not prevent downloads or disable the kettle's update mechanism.
 
@@ -105,6 +134,8 @@ Known limitation in automatic reversion: the muted-CLI path does not require fre
 Integration diagnostics redact configured network identifiers and credentials and exclude raw CLI output and firmware-page bodies. They include backend/capabilities, settings freshness and the last five BLE power-request results. `state_confirmed` records protocol state, not physical heater-stop proof.
 
 `fellow_stagg.get_settings_snapshot` reads native/BLE settings. `start_ble_trace` and `get_ble_trace` record status/settings notifications and one settings read per second for **10–120 seconds**, in bounded memory cleared on unload. The experimental `probe_schedule_console` action sends one fixed diagnostic query. `send_cli` permits only its fixed read-only diagnostic allowlist; arbitrary raw CLI writes are rejected. With multiple kettles, actions require `entry_id`.
+
+**Share data with Fellow** (Configure, default off) controls the kettle's own cloud traffic. When it is off, the integration keeps the firmware-update check disabled (`otadis`, re-asserted after a reboot). That setting only affects update checks: the usage metrics the kettle sends to Fellow travel over its own Wi-Fi connection, which Home Assistant is not part of. To stop those, block the kettle's internet access in your router (local access keeps working) or use Bluetooth only.
 
 The integration adds no cloud telemetry. The kettle's local control interface has no integration-level authentication; use it on a trusted local network.
 
@@ -118,18 +149,9 @@ The project supports the open-source community by enabling local Home Assistant 
 
 **Author:** [bramboe](https://github.com/bramboe)
 
-### Energy saving
-
-Turn on **Energy saving** to blank the standby display while the kettle is unused. Set the daily window with **Energy saving from/until** (default 22:00–07:00, may cross midnight; equal times mean all day) and the idle time with **Energy saving after inactivity** (default 10 minutes).
-
-- The integration sets the kettle's clock mode to Off and later restores your own digital/analog choice. **Clock mode** therefore reads Off while the display is blanked.
-- Lifting the kettle, heating, changing the target temperature, the end of the window or turning the switch off restores the clock. While the kettle stays off its base, the display stays on.
-- With Bluetooth the kettle pushes its state, so lifting is noticed almost immediately. With Wi-Fi only, it takes up to one polling interval (5 seconds by default) and a very short lift can be missed.
-- Home Assistant must be running and connected to the kettle. Turn the switch off before removing the integration, otherwise the clock can stay off.
-
 ### Factory reset and setup again
 
-Use **Configure → Restore factory settings** to erase the kettle settings and restart setup. This requires firmware **1.2.26**, standby, and **Bluetooth or Auto** mode. After the loading screen, choose Wi-Fi setup or Bluetooth only again. Existing HA device and entity identities are retained. If setup is interrupted, reopen Configure to continue; the reset command is never repeated automatically. The reset protocol is firmware-inspected and covered by automated tests; physical-device acceptance is still pending.
+Use **Configure → Advanced → Restore factory settings** to erase the kettle settings and restart setup. This requires firmware **1.2.26**, standby, and **Bluetooth or Auto** mode. After the loading screen, choose Wi-Fi setup or Bluetooth only again. Existing HA device and entity identities are retained. If setup is interrupted, reopen Configure to continue; the reset command is never repeated automatically. The reset protocol is firmware-inspected and covered by automated tests; physical-device acceptance is still pending.
 
 ### Bricky on firmware 1.2.26
 

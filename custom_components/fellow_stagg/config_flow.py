@@ -38,7 +38,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
-    FileSelector, FileSelectorConfig,
+    FileSelector, FileSelectorConfig, NumberSelector, NumberSelectorConfig, NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -49,6 +49,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    BREW_PRESETS_C,
     DOMAIN,
     LANGUAGE_INDEX,
     LANGUAGE_OPTIONS,
@@ -56,6 +57,8 @@ from .const import (
     MIN_ALTITUDE_M,
     OPT_POLLING_INTERVAL,
     OPT_POLLING_INTERVAL_COUNTDOWN,
+    OPT_SHARE_FELLOW_DATA,
+    SHARE_FELLOW_DATA_DEFAULT,
     POLLING_INTERVAL_COUNTDOWN_SECONDS,
     POLLING_INTERVAL_SECONDS,
 )
@@ -129,6 +132,83 @@ def _normalize_ble_address(addr: str | None) -> str:
     return addr.strip().lower().replace("-", "").replace(":", "")
 
 
+def _ble_mac_candidates(wifi_mac: str | None) -> set[str]:
+    """BLE addresses an ESP32 kettle may advertise from, given its Wi-Fi MAC.
+
+    The ESP32 derives its Bluetooth MAC from the base MAC (Wi-Fi station MAC + 2
+    by default; +1 on some builds), so a Wi-Fi MAC identifies the BLE address too.
+    """
+    norm = _normalize_ble_address(wifi_mac)
+    if len(norm) != 12:
+        return set()
+    try:
+        value = int(norm, 16)
+    except ValueError:
+        return set()
+    return {f"{(value + d) & 0xFFFFFFFFFFFF:012x}" for d in (0, 1, 2)}
+
+
+def _host_of(url: str | None) -> str:
+    """Lower-cased host of a kettle URL ('' if none)."""
+    if not url or not isinstance(url, str):
+        return ""
+    u = url.strip()
+    if "://" not in u:
+        u = f"http://{u}"
+    try:
+        return (urlparse(u).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _adv_ip(info: Any) -> str | None:
+    """IPv4 address the kettle puts in its BLE manufacturer data, if any."""
+    mfr = getattr(info, "manufacturer_data", None) if not isinstance(info, dict) else info.get("manufacturer_data")
+    for data in (mfr or {}).values():
+        if isinstance(data, (bytes, bytearray)):
+            ip = _extract_ip_from_data(bytes(data))
+            if ip:
+                return ip
+    return None
+
+
+def _entry_matches_kettle(entry: Any, base_url: str | None = None, mac: str | None = None) -> bool:
+    """True when an existing entry already controls the kettle at base_url / with this Wi-Fi MAC (#23)."""
+    data = entry.data or {}
+    host = _host_of(base_url)
+    if host and host in (_host_of(data.get("base_url")), _host_of(str(entry.unique_id or ""))):
+        return True
+    norm_mac = _normalize_ble_address(mac)
+    return bool(norm_mac) and norm_mac == _normalize_ble_address(data.get("mac"))
+
+
+def _entry_matches_ble(
+    entry: Any, address: str | None, name: str | None, adv_ip: str | None = None
+) -> bool:
+    """True when a BLE advertisement belongs to the kettle of an existing entry (#14, #23)."""
+    options = entry.options or {}
+    data = entry.data or {}
+    addr = _normalize_ble_address(address)
+    if addr and addr == _normalize_ble_address(options.get("ble_address") or data.get("ble_address")):
+        return True
+    # Addresses this kettle was seen advertising from before (it rotates them, #23).
+    if addr and addr in {_normalize_ble_address(a) for a in data.get("ble_known_addresses") or ()}:
+        return True
+    if addr and addr in _ble_mac_candidates(data.get("mac")):
+        return True
+    if adv_ip and _host_of(data.get("base_url")) == adv_ip:
+        return True
+    unique_id = str(entry.unique_id or "")
+    if addr and unique_id.startswith("ble:") and _normalize_ble_address(unique_id[4:]) == addr:
+        return True
+    adv_name = (name or "").strip().lower()
+    if adv_name:
+        for key in ("ble_name", "device_name"):
+            if (data.get(key) or "").strip().lower() == adv_name:
+                return True
+    return False
+
+
 def _build_base_url(host: str, port: int | None) -> str:
     """Build http base URL from host and port."""
     host = (host or "").strip()
@@ -158,7 +238,7 @@ async def _resolve_host_to_ip(hass: Any, host: str | None) -> str | None:
 
     def _resolve() -> str | None:
         try:
-            for family, _type, _proto, _canon, sockaddr in socket.getaddrinfo(
+            for _family, _type, _proto, _canon, sockaddr in socket.getaddrinfo(
                 host, None, socket.AF_INET
             ):
                 if sockaddr and len(sockaddr) >= 1:
@@ -258,7 +338,7 @@ async def _get_local_subnet_prefixes(hass: Any) -> list[str]:
                 parts = local_ip.split(".")
                 if len(parts) == 4:
                     prefixes.append(f"{parts[0]}.{parts[1]}.{parts[2]}")
-        except (OSError, socket.error):
+        except OSError:
             pass
     # Deduplicate, preserve order
     seen: set[str] = set()
@@ -494,6 +574,45 @@ async def _async_ble_wifi_setup(
     return info
 
 
+async def _async_ble_wifi_setup_released(
+    hass: Any, entry_id: str, address: str, ssid: str, password: str
+) -> dict[str, Any]:
+    """Provision Wi-Fi over BLE after releasing the integration's own BLE link.
+
+    The coordinator holds the kettle's single BLE connection (and reconnects on drop), so a fresh
+    provisioning connection can't be opened while the entry is loaded — the connect just fails with
+    "could not connect over Bluetooth" even though the kettle is plainly reachable. Unload the entry
+    first to drop the GATT link and stop reconnects, then connect (retrying while the kettle
+    re-advertises as connectable, like the factory-reset path), provision, and read back the new
+    address. The caller reloads the entry afterwards to restore normal operation.
+    """
+    await hass.config_entries.async_unload(entry_id)
+    client = None
+    try:
+        deadline = monotonic() + 45
+        while client is None and monotonic() < deadline:
+            try:
+                client = await _async_ble_connect(hass, address)
+            except Exception as err:  # noqa: BLE001 - busy proxy slot / transient; retry in-window
+                _LOGGER.debug("Fellow Stagg: Wi-Fi setup connect attempt failed, retrying: %s", err)
+                client = None
+            if client is None:
+                await asyncio.sleep(3)
+        if client is None:
+            raise ProvisioningError("ble_unreachable")
+        status = await async_provision_wifi(client, ssid, password)
+        info = await async_read_kettle_info(client)
+    finally:
+        if client is not None:
+            try:
+                await client.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+    info["ip"] = status.ip
+    info["ssid"] = status.ssid or ssid
+    return info
+
+
 async def _async_ble_scan_wifi(hass: Any, address: str) -> list[str]:
     """Scan for Wi-Fi networks over BLE; returns [] when the kettle can't be scanned."""
     client = await _async_ble_connect(hass, address)
@@ -664,6 +783,10 @@ def _options_schema(entry: config_entries.ConfigEntry) -> vol.Schema:
                     OPT_POLLING_INTERVAL_COUNTDOWN, POLLING_INTERVAL_COUNTDOWN_SECONDS
                 ),
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=15)),
+            vol.Required(
+                OPT_SHARE_FELLOW_DATA,
+                default=options.get(OPT_SHARE_FELLOW_DATA, SHARE_FELLOW_DATA_DEFAULT),
+            ): bool,
         }
     )
 
@@ -698,17 +821,33 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
         coordinator = self._coordinator()
         if coordinator is None:
             return await self.async_step_polling(user_input)
-        menu = ["connection", "polling"]
+        menu = ["connection", "polling", "presets"]
         # Always offer the firmware tools; each step explains when it can't act
         # (e.g. over Bluetooth, with no Wi-Fi/HTTP connection) instead of hiding.
-        menu.append("upload_firmware")
-        menu.append("switch_firmware")
-        menu.append("factory_reset")
+        menu.append("advanced")
         # Offer Wi-Fi setup whenever a BLE address is known, including BLE-only entries:
         # provisioning Wi-Fi then unlocks the Wi-Fi features.
         if _find_ble_address(self.hass, self._entry):
             menu.append("wifi_setup")
         return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_advanced(self, user_input=None):
+        return self.async_show_menu(step_id="advanced", menu_options=[
+            "upload_firmware", "switch_firmware", "factory_reset"
+        ])
+
+    async def async_step_presets(self, user_input=None):
+        values = {**BREW_PRESETS_C, **self._entry.options.get("brew_presets", {})}
+        if user_input is not None:
+            return self.async_create_entry(title="", data={
+                **self._entry.options, "brew_presets": dict(user_input)
+            })
+        selector = NumberSelector(NumberSelectorConfig(
+            min=40, max=100, step=0.5, mode=NumberSelectorMode.BOX, unit_of_measurement="°C"
+        ))
+        return self.async_show_form(step_id="presets", data_schema=vol.Schema({
+            vol.Required(key, default=values[key]): selector for key in BREW_PRESETS_C
+        }))
 
     async def async_step_factory_reset(self, user_input=None):
         """Explicit confirmation; Wi-Fi-only remains exclusive."""
@@ -1120,7 +1259,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
             data = coordinator.data or {}
             if not user_input.get("confirm"):
                 errors["base"] = "not_confirmed"
-            elif data.get("power") and not data.get("cli_muted"):
+            elif data.get("power") is not False:
                 errors["base"] = "kettle_heating"
             else:
                 self._target = target
@@ -1144,7 +1283,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
         partition, version = self._target
         if self._switch_task is None:
             self._switch_task = self.hass.async_create_task(
-                self._coordinator().async_switch_partition_and_wait(partition)
+                self._coordinator().async_switch_partition_and_wait(partition, version)
             )
         if not self._switch_task.done():
             return self.async_show_progress(
@@ -1198,7 +1337,7 @@ class FellowStaggOptionsFlowHandler(_WifiSetupMixin, config_entries.OptionsFlow)
                 errors["base"] = "read_failed"
             else:
                 kettle_data = coordinator.data or {}
-                if kettle_data.get("power") and not kettle_data.get("cli_muted"):
+                if kettle_data.get("power") is not False:
                     errors["base"] = "kettle_heating"
                 else:
                     self._firmware_blob = data
@@ -1264,7 +1403,36 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
     """Handle a config flow for the Fellow Stagg integration."""
 
     VERSION = 2
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
+
+    @callback
+    def _async_remember_ble_address(
+        self, entry: config_entries.ConfigEntry, address: str, mac: str | None = None
+    ) -> None:
+        """Store a BLE address (and Wi-Fi MAC) of an existing kettle so later adverts match it (#23).
+
+        Only data is updated, which does not reload the entry.
+        """
+        data = dict(entry.data or {})
+        known = [a for a in data.get("ble_known_addresses") or () if a]
+        changed = False
+        if address and _normalize_ble_address(address) not in {_normalize_ble_address(a) for a in known}:
+            known = (known + [address])[-8:]
+            data["ble_known_addresses"] = known
+            changed = True
+        if mac and not data.get("mac"):
+            data["mac"] = mac
+            changed = True
+        if changed:
+            self.hass.config_entries.async_update_entry(entry, data=data)
+
+    def _async_existing_kettle_entry(
+        self, base_url: str | None, mac: str | None = None
+    ) -> config_entries.ConfigEntry | None:
+        """Existing (non-ignored) entry that already controls this kettle, matched by host or MAC (#23)."""
+        for entry in self._async_current_entries(include_ignore=False):
+            if _entry_matches_kettle(entry, base_url, mac):
+                return entry
+        return None
 
     def _ble_entry_data(self) -> dict[str, Any]:
         """BLE address/name and the kettle's device name/MAC learned during this flow."""
@@ -1518,9 +1686,39 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
             self.context["ble_address"] = address
             if name:
                 self.context["ble_name"] = name
+            adv_ip = _adv_ip(discovery_info)
             for entry in self._async_current_entries():
-                if _normalize_ble_address(entry.options.get("ble_address") or entry.data.get("ble_address")) == _normalize_ble_address(address):
+                if _entry_matches_ble(entry, address, name, adv_ip):
+                    if entry.source != SOURCE_IGNORE:
+                        self._async_remember_ble_address(entry, address)
                     return self.async_abort(reason="already_configured")
+            # The kettle rotates its BLE address, so a configured kettle can still advertise from
+            # an address we have not seen (#23). Read its Wi-Fi MAC/IP once and, if it is a kettle
+            # we already have, remember the address so the next advert matches without a connect.
+            if self._async_current_entries(include_ignore=False):
+                info = await _async_ble_kettle_info(self.hass, address)
+                if info:
+                    mac = format_mac(info["mac"]) if info.get("mac") else None
+                    url = f"http://{info['ip']}" if info.get("ip") else None
+                    for entry in self._async_current_entries(include_ignore=False):
+                        if _entry_matches_kettle(entry, url, mac):
+                            self._async_remember_ble_address(entry, address, mac)
+                            return self.async_abort(reason="already_configured")
+            # A Wi-Fi-only entry stores no BLE address, so the kettle it controls can't be matched
+            # above and would be rediscovered on every advert (#11). Treat it as configured; another
+            # kettle can still be added from "Add integration", or Bluetooth enabled from Configure.
+            for entry in self._async_current_entries(include_ignore=False):
+                if not (entry.options.get("ble_address") or entry.data.get("ble_address")):
+                    return self.async_abort(reason="already_configured")
+            # The kettle can advertise from changing addresses (or via several proxies); keep one
+            # discovery card instead of a new flow, and BLE connect attempt, per address.
+            await self.async_set_unique_id("ble:" + _normalize_ble_address(address))
+            self._abort_if_unique_id_configured()
+            if any(
+                flow["flow_id"] != self.flow_id and flow["context"].get("source") == config_entries.SOURCE_BLUETOOTH
+                for flow in self._async_in_progress(include_uninitialized=True)
+            ):
+                return self.async_abort(reason="already_in_progress")
         return await self.async_step_user()
 
     async def async_step_bluetooth_menu(self, user_input=None):
@@ -1573,6 +1771,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
                 else:
                     await self.async_set_unique_id(base_url)
                     self._abort_if_unique_id_configured()
+                    if self._async_existing_kettle_entry(base_url, self.context.get("mac")):
+                        return self.async_abort(reason="already_configured")
                     data = {"base_url": base_url}
                     data.update(self._ble_entry_data())
                     if data.get("ble_address"):
@@ -1897,6 +2097,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
             return await self._async_step_scan_network_show_result()
         await self.async_set_unique_id(choice)
         self._abort_if_unique_id_configured()
+        if self._async_existing_kettle_entry(choice, self.context.get("mac")):
+            return self.async_abort(reason="already_configured")
         return await self._async_add_network_kettle(choice)
 
     async def _async_add_network_kettle(self, base_url):
@@ -1936,6 +2138,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
                 else:
                     await self.async_set_unique_id(base_url)
                     self._abort_if_unique_id_configured()
+                    if self._async_existing_kettle_entry(base_url, self.context.get("mac")):
+                        return self.async_abort(reason="already_configured")
                     return await self._async_add_network_kettle(base_url)
         found = self.context.get("discovery_scan_found") or []
         description = (

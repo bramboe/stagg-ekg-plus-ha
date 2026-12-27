@@ -116,6 +116,7 @@
     },
     "abort": {
       "already_configured": "Dieser Wasserkocher ist bereits konfiguriert.",
+      "already_in_progress": "Für diesen Wasserkocher läuft bereits eine Einrichtung.",
       "invalid_host": "Ungültiger Host.",
       "not_fellow_stagg": "Dieses Gerät ist kein Fellow Stagg Wasserkocher.",
       "invalid_discovery_info": "Ungültige Discovery-Informationen.",
@@ -139,16 +140,19 @@
           "polling": "Abfrageintervalle",
           "connection": "Verbindung",
           "wifi_setup": "WLAN über Bluetooth einrichten",
-          "switch_firmware": "Firmware wechseln",
-          "upload_firmware": "Firmware hochladen (Wiederherstellung)",
-          "factory_reset": "Werkseinstellungen wiederherstellen"
+          "presets": "Brühtemperaturen (°C)",
+          "advanced": "Erweitert"
         }
       },
       "polling": {
         "title": "Abfrageoptionen",
         "data": {
           "polling_interval_seconds": "Abfrageintervall (Sekunden)",
-          "polling_interval_countdown_seconds": "Schnelles Abfrageintervall bei Aktivität (Sekunden)"
+          "polling_interval_countdown_seconds": "Schnelles Abfrageintervall bei Aktivität (Sekunden)",
+          "share_fellow_data": "Daten mit Fellow teilen (Cloud-Firmware-Updates & Nutzungsstatistiken)"
+        },
+        "data_description": {
+          "share_fellow_data": "Standardmäßig aus. Wenn aus, hält Home Assistant die Firmware-Update-Prüfung des Wasserkochers deaktiviert. Der Wasserkocher sendet weiterhin Nutzungsstatistiken direkt an Fellow über Ihr Netzwerk, und Home Assistant kann diesen Datenverkehr nicht blockieren — um ihn vollständig zu stoppen, blockieren Sie qhderznbzup.firmware.fellowproducts.com auf Ihrem Router/DNS oder nutzen Sie den Wasserkocher nur über Bluetooth."
         }
       },
       "connection": {
@@ -219,6 +223,26 @@
           "chime": "Signalton bei Fertigstellung",
           "pre_boil": "Vorkochen",
           "guide": "Brühanleitung"
+        }
+      },
+      "advanced": {
+        "title": "Erweitert",
+        "menu_options": {
+          "switch_firmware": "Firmware wechseln",
+          "upload_firmware": "Firmware hochladen (Wiederherstellung)",
+          "factory_reset": "Werkseinstellungen wiederherstellen"
+        }
+      },
+      "presets": {
+        "title": "Brühtemperaturen (°C)",
+        "data": {
+          "white_tea": "Weißer Tee",
+          "green_tea": "Grüner Tee",
+          "oolong_tea": "Oolong-Tee",
+          "pour_over_coffee": "Filterkaffee",
+          "french_press": "French Press",
+          "black_tea": "Schwarzer Tee",
+          "boil": "Kochen"
         }
       }
     },
@@ -313,9 +337,6 @@
       "schedule_mode": {
         "name": "Zeitplan"
       },
-      "screen_name": {
-        "name": "Aktueller Bildschirm"
-      },
       "programmed_unit": {
         "name": "Einheit"
       },
@@ -324,9 +345,6 @@
       },
       "firmware_version": {
         "name": "Firmware-Version"
-      },
-      "boil_point": {
-        "name": "Siedepunkt"
       },
       "backend": {
         "name": "Verwendete Verbindung"
@@ -343,19 +361,12 @@
       "heating_rate": {
         "name": "Aufheizrate"
       },
-      "last_command": {
-        "name": "Letztes Befehlsergebnis"
-      },
-      "bricky_status": {
-        "name": "Bricky-Status",
+      "wifi_status": {
+        "name": "WLAN",
         "state": {
-          "unknown": "Unbekannt",
-          "starting": "Bricky startet",
-          "stopping": "Bricky wird beendet",
-          "reconnecting": "Neustart — Verbindung wird hergestellt",
-          "assumed_active": "Vermutlich aktiv",
-          "assumed_inactive": "Vermutlich inaktiv",
-          "uncertain": "Ergebnis unklar"
+          "connected": "Verbunden",
+          "disconnected": "Getrennt",
+          "not_configured": "Nicht eingerichtet"
         }
       }
     },
@@ -371,6 +382,9 @@
       },
       "no_water": {
         "name": "Kein Wasser"
+      },
+      "update_staged": {
+        "name": "Firmware-Update bereit"
       }
     },
     "select": {
@@ -418,9 +432,6 @@
       },
       "chime_level": {
         "name": "Signaltonstufe"
-      },
-      "energy_save_idle": {
-        "name": "Energiesparen nach Inaktivität"
       }
     },
     "button": {
@@ -441,9 +452,18 @@
       },
       "play_rick": {
         "name": "Rick abspielen"
+      },
+      "play_mario": {
+        "name": "Mario abspielen"
+      },
+      "play_happy_birthday": {
+        "name": "Happy Birthday abspielen"
       }
     },
     "switch": {
+      "energy_saving": {
+        "name": "Energiesparmodus"
+      },
       "sync_clock": {
         "name": "Uhr synchronisieren"
       },
@@ -458,20 +478,11 @@
       },
       "block_auto_update": {
         "name": "Auto-Updates blockieren"
-      },
-      "energy_save": {
-        "name": "Energiesparen"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Zeitplanzeit"
-      },
-      "energy_save_start": {
-        "name": "Energiesparen ab"
-      },
-      "energy_save_end": {
-        "name": "Energiesparen bis"
       }
     }
   },
@@ -558,6 +569,25 @@
     "firmware_staged": {
       "title": "Firmware {staged} ist auf dem Kessel gespeichert",
       "description": "Aktuell läuft {running}. In Partition {partition} liegt {staged}; der Kessel könnte diese Version beim nächsten Neustart verwenden. Aktivieren Sie den Schalter **Firmware sperren**, damit Home Assistant den Kessel über die Legacy-HTTP-CLI auf die festgelegte Firmware zurücksetzt, sobald er sich selbst aktualisiert. Verwalten Sie Updates über die offiziellen Geräteeinstellungen. Sie können den Internetzugang am Router sperren und lokales WLAN weiter nutzen."
+    },
+    "wifi_offline": {
+      "title": "WLAN offline — Wasserkocher läuft über Bluetooth",
+      "fix_flow": {
+        "step": {
+          "setup_wifi": {
+            "title": "WLAN neu verbinden",
+            "description": "Der Wasserkocher läuft über Bluetooth, weil das WLAN nicht erreichbar ist. Versetze den Wasserkocher über sein Menü in den WLAN-Einrichtungsmodus und halte die Fellow-App geschlossen, dann gib unten ein Netzwerk ein. Home Assistant sendet es über Bluetooth; nichts läuft über Fellows Server. Nur 2,4 GHz.",
+            "data": {
+              "ssid": "Netzwerkname (SSID)",
+              "password": "Passwort"
+            }
+          }
+        },
+        "error": {
+          "ble_unreachable": "Der Wasserkocher war über Bluetooth nicht erreichbar. Stelle sicher, dass er wach, in der Nähe und im WLAN-Einrichtungsmodus ist, und versuche es erneut.",
+          "provision_failed": "Die WLAN-Einrichtung ist fehlgeschlagen. Prüfe Netzwerkname und Passwort (nur 2,4 GHz) und versuche es erneut."
+        }
+      }
     }
   },
   "selector": {
@@ -573,6 +603,20 @@
         "retry": "Bluetooth erneut versuchen",
         "manual": "Stattdessen WLAN-Adresse eingeben"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Einstellung {setting} nicht bestätigt. Energiesparmodus prüfen."
+    },
+    "settings_missing": {
+      "message": "Einstellungen fehlen. Verbindung prüfen und erneut versuchen."
+    },
+    "off_failed": {
+      "message": "Ausschalten nicht bestätigt ({stage}). Wasserkocher prüfen und ggf. manuell ausschalten."
+    },
+    "heat_failed": {
+      "message": "Aufheizen nicht bestätigt. Wasserstand und Verbindung prüfen."
     }
   }
 }

@@ -116,6 +116,7 @@
     },
     "abort": {
       "already_configured": "Deze waterkoker is al geconfigureerd.",
+      "already_in_progress": "Er loopt al een installatie voor deze waterkoker.",
       "invalid_host": "Ongeldige host.",
       "not_fellow_stagg": "Dit apparaat is geen Fellow Stagg-waterkoker.",
       "invalid_discovery_info": "Ongeldige discovery-informatie.",
@@ -139,16 +140,19 @@
           "polling": "Pollingintervallen",
           "wifi_setup": "Wifi instellen (Bluetooth)",
           "connection": "Verbinding",
-          "switch_firmware": "Firmware wisselen",
-          "upload_firmware": "Firmware uploaden (herstel)",
-          "factory_reset": "Fabrieksinstellingen herstellen"
+          "presets": "Zettemperaturen (°C)",
+          "advanced": "Geavanceerd"
         }
       },
       "polling": {
         "title": "Polling-opties",
         "data": {
           "polling_interval_seconds": "Polling-interval (seconden)",
-          "polling_interval_countdown_seconds": "Snel polling-interval bij activiteit (seconden)"
+          "polling_interval_countdown_seconds": "Snel polling-interval bij activiteit (seconden)",
+          "share_fellow_data": "Gegevens delen met Fellow (cloud-firmware-updates & gebruiksstatistieken)"
+        },
+        "data_description": {
+          "share_fellow_data": "Standaard uit. Als dit uit staat, houdt Home Assistant de firmware-update-controle van de koker uitgeschakeld. De koker stuurt gebruiksstatistieken nog steeds rechtstreeks naar Fellow via je netwerk, en Home Assistant kan dat verkeer niet blokkeren — blokkeer qhderznbzup.firmware.fellowproducts.com op je router/DNS of gebruik de koker alleen via Bluetooth om dit volledig te stoppen."
         }
       },
       "wifi_setup": {
@@ -219,6 +223,26 @@
           "chime": "Geluid bij gereed",
           "pre_boil": "Voorkoken",
           "guide": "Brouwgids"
+        }
+      },
+      "advanced": {
+        "title": "Geavanceerd",
+        "menu_options": {
+          "switch_firmware": "Firmware wisselen",
+          "upload_firmware": "Firmware uploaden (herstel)",
+          "factory_reset": "Fabrieksinstellingen herstellen"
+        }
+      },
+      "presets": {
+        "title": "Zettemperaturen (°C)",
+        "data": {
+          "white_tea": "Witte thee",
+          "green_tea": "Groene thee",
+          "oolong_tea": "Oolong-thee",
+          "pour_over_coffee": "Filterkoffie",
+          "french_press": "Cafetière",
+          "black_tea": "Zwarte thee",
+          "boil": "Koken"
         }
       }
     },
@@ -313,9 +337,6 @@
       "schedule_mode": {
         "name": "Schema"
       },
-      "screen_name": {
-        "name": "Huidig scherm"
-      },
       "programmed_unit": {
         "name": "Eenheid"
       },
@@ -324,9 +345,6 @@
       },
       "firmware_version": {
         "name": "Firmwareversie"
-      },
-      "boil_point": {
-        "name": "Kookpunt"
       },
       "backend": {
         "name": "Gebruikte verbinding"
@@ -343,19 +361,12 @@
       "heating_rate": {
         "name": "Opwarmsnelheid"
       },
-      "last_command": {
-        "name": "Laatste commando-resultaat"
-      },
-      "bricky_status": {
-        "name": "Bricky-status",
+      "wifi_status": {
+        "name": "Wi-Fi",
         "state": {
-          "unknown": "Onbekend",
-          "starting": "Bricky starten",
-          "stopping": "Bricky afsluiten",
-          "reconnecting": "Kettle herstart — opnieuw verbinden",
-          "assumed_active": "Vermoedelijk actief",
-          "assumed_inactive": "Vermoedelijk niet actief",
-          "uncertain": "Resultaat onzeker"
+          "connected": "Verbonden",
+          "disconnected": "Niet verbonden",
+          "not_configured": "Niet ingesteld"
         }
       }
     },
@@ -371,6 +382,9 @@
       },
       "no_water": {
         "name": "Geen water"
+      },
+      "update_staged": {
+        "name": "Firmware-update klaargezet"
       }
     },
     "select": {
@@ -418,9 +432,6 @@
       },
       "chime_level": {
         "name": "Chimeniveau"
-      },
-      "energy_save_idle": {
-        "name": "Energiebesparing na inactiviteit"
       }
     },
     "button": {
@@ -441,9 +452,18 @@
       },
       "play_rick": {
         "name": "Rick afspelen"
+      },
+      "play_mario": {
+        "name": "Mario afspelen"
+      },
+      "play_happy_birthday": {
+        "name": "Happy Birthday afspelen"
       }
     },
     "switch": {
+      "energy_saving": {
+        "name": "Energiebesparing"
+      },
       "sync_clock": {
         "name": "Klok synchroniseren"
       },
@@ -458,20 +478,11 @@
       },
       "block_auto_update": {
         "name": "Automatische updates blokkeren"
-      },
-      "energy_save": {
-        "name": "Energiebesparing"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Schematijd"
-      },
-      "energy_save_start": {
-        "name": "Energiebesparing vanaf"
-      },
-      "energy_save_end": {
-        "name": "Energiebesparing tot"
       }
     }
   },
@@ -558,6 +569,25 @@
     "firmware_staged": {
       "title": "Firmware {staged} staat op de kettle",
       "description": "De kettle gebruikt {running}; partitie {partition} bevat {staged}. Die versie kan na een herstart actief worden. Zet de schakelaar **Firmware vergrendelen** aan om de kettle automatisch (via de legacy HTTP CLI) terug te zetten naar de vastgezette firmware zodra hij zichzelf update. Een routerregel die de internettoegang van de kettle blokkeert maar lokale wifi behoudt, is betrouwbaarder als je die kunt instellen."
+    },
+    "wifi_offline": {
+      "title": "Wi-Fi offline — kettle draait op Bluetooth",
+      "fix_flow": {
+        "step": {
+          "setup_wifi": {
+            "title": "Wi-Fi opnieuw verbinden",
+            "description": "De kettle draait op Bluetooth omdat de wifi niet bereikbaar is. Zet de kettle in wifi-instelmodus via z'n menu en houd de Fellow-app gesloten, en vul hieronder een netwerk in. Home Assistant stuurt dit over Bluetooth naar de kettle; niets gaat via Fellow's servers. Alleen 2,4 GHz.",
+            "data": {
+              "ssid": "Netwerknaam (SSID)",
+              "password": "Wachtwoord"
+            }
+          }
+        },
+        "error": {
+          "ble_unreachable": "Kon de kettle niet over Bluetooth bereiken. Zorg dat-ie wakker en dichtbij is en in wifi-instelmodus staat, en probeer opnieuw.",
+          "provision_failed": "Wifi instellen is mislukt. Controleer de netwerknaam en het wachtwoord (alleen 2,4 GHz) en probeer opnieuw."
+        }
+      }
     }
   },
   "selector": {
@@ -573,6 +603,20 @@
         "retry": "Bluetooth opnieuw proberen",
         "manual": "In plaats daarvan wifi-adres invoeren"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "De instelling {setting} is niet bevestigd. Controleer de spaarstand en herstel de verbinding."
+    },
+    "settings_missing": {
+      "message": "Instellingen ontbreken. Herstel de verbinding en probeer opnieuw. De opgeslagen waarden blijven bewaard."
+    },
+    "off_failed": {
+      "message": "Uitschakelen is niet bevestigd ({stage}). Controleer de waterkoker en zet hem zo nodig handmatig uit."
+    },
+    "heat_failed": {
+      "message": "Opwarmen is niet bevestigd. Controleer het waterpeil, de verbinding en de ketel voordat je het opnieuw probeert."
     }
   }
 }

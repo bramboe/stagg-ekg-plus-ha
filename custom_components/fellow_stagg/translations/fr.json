@@ -116,6 +116,7 @@
     },
     "abort": {
       "already_configured": "Cette bouilloire est déjà configurée.",
+      "already_in_progress": "Une configuration de cette bouilloire est déjà en cours.",
       "invalid_host": "Hôte non valide.",
       "not_fellow_stagg": "Cet appareil n'est pas une bouilloire Fellow Stagg.",
       "invalid_discovery_info": "Informations de découverte non valides.",
@@ -139,16 +140,19 @@
           "polling": "Intervalles d'interrogation",
           "connection": "Connexion",
           "wifi_setup": "Configurer le Wi-Fi par Bluetooth",
-          "switch_firmware": "Changer de firmware",
-          "upload_firmware": "Téléverser le firmware (récupération)",
-          "factory_reset": "Rétablir les paramètres d’usine"
+          "presets": "Températures (°C)",
+          "advanced": "Avancé"
         }
       },
       "polling": {
         "title": "Options d'interrogation",
         "data": {
           "polling_interval_seconds": "Intervalle d'interrogation (secondes)",
-          "polling_interval_countdown_seconds": "Intervalle rapide pendant l'activité (secondes)"
+          "polling_interval_countdown_seconds": "Intervalle rapide pendant l'activité (secondes)",
+          "share_fellow_data": "Partager des données avec Fellow (mises à jour du firmware dans le cloud et statistiques d'usage)"
+        },
+        "data_description": {
+          "share_fellow_data": "Désactivé par défaut. Lorsqu'il est désactivé, Home Assistant maintient la vérification des mises à jour du firmware désactivée. La bouilloire envoie toujours des statistiques d'usage directement à Fellow via votre réseau, et Home Assistant ne peut pas bloquer ce trafic — pour l'arrêter complètement, bloquez qhderznbzup.firmware.fellowproducts.com sur votre routeur/DNS ou utilisez la bouilloire uniquement en Bluetooth."
         }
       },
       "connection": {
@@ -219,6 +223,26 @@
           "chime": "Signal sonore à la fin",
           "pre_boil": "Pré-ébullition",
           "guide": "Guide de préparation"
+        }
+      },
+      "advanced": {
+        "title": "Avancé",
+        "menu_options": {
+          "switch_firmware": "Changer de firmware",
+          "upload_firmware": "Téléverser le firmware (récupération)",
+          "factory_reset": "Rétablir les paramètres d’usine"
+        }
+      },
+      "presets": {
+        "title": "Températures (°C)",
+        "data": {
+          "white_tea": "Thé blanc",
+          "green_tea": "Thé vert",
+          "oolong_tea": "Thé oolong",
+          "pour_over_coffee": "Café filtre",
+          "french_press": "Cafetière à piston",
+          "black_tea": "Thé noir",
+          "boil": "Ébullition"
         }
       }
     },
@@ -313,9 +337,6 @@
       "schedule_mode": {
         "name": "Programmation"
       },
-      "screen_name": {
-        "name": "Écran actuel"
-      },
       "programmed_unit": {
         "name": "Unité"
       },
@@ -324,9 +345,6 @@
       },
       "firmware_version": {
         "name": "Version du micrologiciel"
-      },
-      "boil_point": {
-        "name": "Point d'ébullition"
       },
       "backend": {
         "name": "Connexion utilisée"
@@ -343,19 +361,12 @@
       "heating_rate": {
         "name": "Vitesse de chauffe"
       },
-      "last_command": {
-        "name": "Résultat de la dernière commande"
-      },
-      "bricky_status": {
-        "name": "État Bricky",
+      "wifi_status": {
+        "name": "Wi-Fi",
         "state": {
-          "unknown": "Inconnu",
-          "starting": "Démarrage de Bricky",
-          "stopping": "Fermeture de Bricky",
-          "reconnecting": "Redémarrage — reconnexion",
-          "assumed_active": "Probablement actif",
-          "assumed_inactive": "Probablement inactif",
-          "uncertain": "Résultat incertain"
+          "connected": "Connecté",
+          "disconnected": "Déconnecté",
+          "not_configured": "Non configuré"
         }
       }
     },
@@ -371,6 +382,9 @@
       },
       "no_water": {
         "name": "Pas d'eau"
+      },
+      "update_staged": {
+        "name": "Mise à jour du micrologiciel en attente"
       }
     },
     "select": {
@@ -418,9 +432,6 @@
       },
       "chime_level": {
         "name": "Niveau sonore"
-      },
-      "energy_save_idle": {
-        "name": "Économie d'énergie après inactivité"
       }
     },
     "button": {
@@ -441,9 +452,18 @@
       },
       "play_rick": {
         "name": "Jouer Rick"
+      },
+      "play_mario": {
+        "name": "Jouer Mario"
+      },
+      "play_happy_birthday": {
+        "name": "Jouer Happy Birthday"
       }
     },
     "switch": {
+      "energy_saving": {
+        "name": "Économie d'énergie"
+      },
       "sync_clock": {
         "name": "Synchroniser l'horloge"
       },
@@ -458,20 +478,11 @@
       },
       "block_auto_update": {
         "name": "Bloquer les mises à jour auto"
-      },
-      "energy_save": {
-        "name": "Économie d'énergie"
       }
     },
     "time": {
       "schedule_time": {
         "name": "Heure programmée"
-      },
-      "energy_save_start": {
-        "name": "Économie d'énergie à partir de"
-      },
-      "energy_save_end": {
-        "name": "Économie d'énergie jusqu'à"
       }
     }
   },
@@ -558,6 +569,25 @@
     "firmware_staged": {
       "title": "Firmware {staged} stocké sur la bouilloire",
       "description": "Le firmware actuel est {running}. La partition {partition} contient {staged}, que la bouilloire pourrait utiliser au prochain redémarrage. Activez l’interrupteur **Verrouiller le firmware** pour que Home Assistant rebascule la bouilloire sur le firmware fixé (via la CLI HTTP héritée) dès qu’elle se met à jour. Gérez les mises à jour depuis les réglages officiels de l’appareil. Vous pouvez bloquer l’accès Internet sur le routeur tout en conservant le Wi-Fi local."
+    },
+    "wifi_offline": {
+      "title": "Wi-Fi hors ligne — bouilloire en Bluetooth",
+      "fix_flow": {
+        "step": {
+          "setup_wifi": {
+            "title": "Reconnecter le Wi-Fi",
+            "description": "La bouilloire fonctionne en Bluetooth car son Wi-Fi n'est pas joignable. Mettez la bouilloire en mode configuration Wi-Fi depuis son menu et gardez l'application Fellow fermée, puis saisissez un réseau ci-dessous. Home Assistant l'envoie à la bouilloire via Bluetooth ; rien ne passe par les serveurs de Fellow. 2,4 GHz uniquement.",
+            "data": {
+              "ssid": "Nom du réseau (SSID)",
+              "password": "Mot de passe"
+            }
+          }
+        },
+        "error": {
+          "ble_unreachable": "Impossible de joindre la bouilloire en Bluetooth. Assurez-vous qu'elle est active, à proximité et en mode configuration Wi-Fi, puis réessayez.",
+          "provision_failed": "La configuration du Wi-Fi a échoué. Vérifiez le nom du réseau et le mot de passe (2,4 GHz uniquement) et réessayez."
+        }
+      }
     }
   },
   "selector": {
@@ -573,6 +603,20 @@
         "retry": "Réessayer le Bluetooth",
         "manual": "Saisir une adresse Wi-Fi à la place"
       }
+    }
+  },
+  "exceptions": {
+    "preset_failed": {
+      "message": "Réglage {setting} non confirmé. Vérifiez le mode économie."
+    },
+    "settings_missing": {
+      "message": "Réglages indisponibles. Reconnectez la bouilloire et réessayez."
+    },
+    "off_failed": {
+      "message": "Arrêt non confirmé ({stage}). Vérifiez la bouilloire et éteignez-la si nécessaire."
+    },
+    "heat_failed": {
+      "message": "Chauffage non confirmé. Vérifiez le niveau d’eau et la connexion."
     }
   }
 }
