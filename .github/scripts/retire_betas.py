@@ -1,8 +1,9 @@
-"""Turn GitHub pre-releases into drafts once main has the same or a newer version.
+"""Turn GitHub pre-releases into drafts once main has a newer version.
 
 Stable versions ship from main by commit. HACS offers published pre-releases to installs
-with "Show beta versions" on, and skips drafts. So once main reaches a beta's version (or
-passes it), drafting the beta makes those installs fall back to main and see it as an update.
+with "Show beta versions" on, and skips drafts. So once main passes a beta's version,
+drafting the beta makes those installs fall back to main and see it as an update. A beta with
+the same version as main stays published.
 Drafting rather than deleting keeps the release notes and can be undone.
 """
 from __future__ import annotations
@@ -19,12 +20,12 @@ MANIFEST = "custom_components/fellow_stagg/manifest.json"
 
 
 def superseded(prerelease_tags: list[str], main_version: str) -> list[str]:
-    """Return the pre-release tags whose version is not newer than main's."""
+    """Return the pre-release tags whose version is older than main's."""
     main = Version(main_version)
     stale = []
     for tag in prerelease_tags:
         try:
-            if Version(tag.removeprefix("v")) <= main:
+            if Version(tag.removeprefix("v")) < main:
                 stale.append(tag)
         except InvalidVersion:
             print(f"skipping {tag}: not a version")
@@ -45,7 +46,7 @@ def main() -> int:
     published = [r["tagName"] for r in releases if r["isPrerelease"] and not r["isDraft"]]
     print(f"main is {main_version}; published pre-releases: {', '.join(published) or 'none'}")
     for tag in superseded(published, main_version):
-        print(f"{tag} is not newer than main {main_version}: making it a draft so HACS stops offering it")
+        print(f"{tag} is older than main {main_version}: making it a draft so HACS stops offering it")
         gh("release", "edit", tag, "--repo", repo, "--draft=true")
     return 0
 
