@@ -3,11 +3,11 @@
 Kept free of Home Assistant imports so the planning logic is unit-testable.
 
 What it changes, and why (firmware 1.2.26 analysis):
-- Clock display off (`clockmode 0`). With the clock off, the kettle turns its backlight off
-  when its idle timer runs out in Off/Standby; with a clock shown it keeps the display lit.
 - Hold capped at ENERGY_SAVING_HOLD_MINUTES. Hold keeps the heater cycling to keep the water
   warm, which is by far the largest energy use outside of boiling itself.
 - Pre-boil off. Pre-boil heats the water to 100 °C first and lets it cool to the target.
+
+The clock display is handled separately, by time of day and use: see energy_display.py.
 
 It does not touch Wi-Fi or Bluetooth. The firmware's deeper light-sleep mode also needs Wi-Fi
 off and no Bluetooth connection, which would take the kettle out of Home Assistant's reach.
@@ -19,14 +19,13 @@ from typing import Any
 ENERGY_SAVING_HOLD_MINUTES = 15
 
 # The settings the preset manages, in the order they are written.
-MANAGED_KEYS = ("clock_mode", "hold_minutes", "boil")
+MANAGED_KEYS = ("hold_minutes", "boil")
 
 
 def energy_saving_targets(current: dict[str, Any]) -> dict[str, Any]:
   """Return the energy-saving value for each managed setting, given the current settings."""
   hold = current.get("hold_minutes")
   return {
-    "clock_mode": 0,
     # Keep a shorter hold (or Off) as it is; only cap longer ones.
     "hold_minutes": hold if isinstance(hold, int) and 0 <= hold <= ENERGY_SAVING_HOLD_MINUTES
     else ENERGY_SAVING_HOLD_MINUTES,

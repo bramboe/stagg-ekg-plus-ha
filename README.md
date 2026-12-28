@@ -6,7 +6,7 @@
 
 Local Home Assistant integration for the **Fellow Stagg EKG Pro**, using Wi-Fi, Bluetooth or both. Control temperature, view live kettle status and use the settings supported by your firmware and connection. No cloud account is required by the integration.
 
-**Beta 1.5.0b5.** The older **Stagg EKG+** is a different model and is not supported.
+**Beta 1.5.0b7.** The older **Stagg EKG+** is a different model and is not supported.
 
 ## Dashboard and brew presets
 
@@ -43,7 +43,7 @@ Equivalent support for every legacy feature is not guaranteed on 1.2.26. Firmwar
 - Climate entity with Heat/Off, target temperature and coffee/tea presets.
 - Live temperature, kettle state, heating/hold indicators and diagnostic sensors. Heating-rate and time-to-target estimates are calculated from polled temperatures when enough samples are available.
 - Celsius/Fahrenheit, clock display, hold duration, language, pre-boil, ready chime and altitude controls where supported.
-- **Energy saving** switch: clock display off, shorter hold and pre-boil off in one go, restored when you turn it off.
+- **Energy saving** switch: shorter hold, pre-boil off, and the clock display off while the kettle is unused during hours you choose.
 - Schedule editors and actions over Wi-Fi, with device readback before reporting success.
 - Connection information on entities and transport logging for climate power/temperature commands.
 - Firmware information, explicit upload/switch tools and an optional **Lock firmware** switch.
@@ -95,11 +95,17 @@ On firmware 1.2.26, applying a plan works over BLE or Wi-Fi and requires standby
 
 ### Energy saving
 
-The **Energy saving** switch changes three settings and remembers their previous values:
+The **Energy saving** switch manages three settings and remembers their previous values:
 
-- **Clock display off.** With the clock off, the kettle turns its backlight off after a while in standby. With a clock shown, the display stays lit.
+- **Clock display off while unused.** With the clock off, the kettle turns its backlight off after a while in standby. With a clock shown, the display stays lit. See the hours below.
 - **Hold at most 15 minutes.** Hold keeps the heater cycling to keep the water warm, which uses far more energy than the electronics. A shorter hold or Off is kept as it is.
 - **Pre-boil off.** Pre-boil first brings the water to 100 °C and lets it cool to your target.
+
+The clock goes off when the kettle has not been used for the time in **display off after** (default 10 minutes) between **display off from** and **display off until** (default 22:00–07:00; the period may cross midnight, and equal times mean all day). Lifting the kettle, heating, a new target temperature, or the end of the period brings your digital or analog clock back. While the kettle is off its base, the clock stays on. **Clock mode** reads Off while the clock is off.
+
+With Bluetooth, lifting is noticed almost immediately. With Wi-Fi only it takes up to one polling interval, and a very short lift can be missed. Home Assistant must be running and connected to bring the clock back, so turn the switch off before removing the integration.
+
+Up to 1.5.0b6 the clock was off for as long as the switch was on. For that behaviour, set both times to the same value; the clock still returns while the kettle is in use.
 
 Turning the switch off puts the previous values back. A setting you changed yourself while energy saving was on is left as you set it. The remembered values survive Home Assistant restarts.
 

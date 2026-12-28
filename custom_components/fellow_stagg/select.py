@@ -113,6 +113,7 @@ class FellowStaggClockModeSelect(FellowStaggConnectionMixin, CoordinatorEntity[F
     else: value = 2
     self.coordinator.notify_command_sent()
     await self.coordinator.kettle.async_set_clock_mode(self.coordinator.session, value)
+    await self.coordinator.energy_display.async_clock_mode_chosen()
     await self.coordinator.async_request_refresh()
 
 

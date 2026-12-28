@@ -102,7 +102,7 @@ def test_guard_waits_for_matching_version_and_slot():
 def energy():
     k = AsyncMock()
     c = SimpleNamespace(kettle=k, session=None, unique_prefix="test", device_info={},
-                        notify_command_sent=Mock(), async_request_refresh=AsyncMock())
+                        notify_command_sent=Mock(), async_request_refresh=AsyncMock(), energy_display=Mock())
     switch = FellowStaggEnergySavingSwitch(c)
     switch.async_write_ha_state = Mock()
     return switch, k
@@ -122,13 +122,14 @@ def test_incomplete_restore_keeps_backup():
 
 def test_failed_second_write_restores_first():
     switch, k = energy()
-    start = {"clock_mode": 2, "hold_minutes": 60}
-    partial = {**start, "clock_mode": 0}
+    start = {"hold_minutes": 60, "boil": True}
+    partial = {**start, "hold_minutes": 15}
     k.async_read_preferences.side_effect = [start, partial, partial, partial, start]
     with pytest.raises(HomeAssistantError):
         asyncio.run(switch.async_turn_on())
-    assert [call.args[1] for call in k.async_set_clock_mode.await_args_list] == [0, 2]
+    assert [call.args[1] for call in k.async_set_hold_duration.await_args_list] == [15, 60]
     assert not switch.is_on
+    switch.coordinator.energy_display.set_enabled.assert_called_once_with(False)
 
 
 def test_preset_flow_keeps_connection_options():

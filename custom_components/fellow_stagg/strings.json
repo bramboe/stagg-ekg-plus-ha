@@ -432,6 +432,9 @@
       },
       "chime_level": {
         "name": "Chime level"
+      },
+      "energy_saving_idle": {
+        "name": "Energy saving: display off after"
       }
     },
     "button": {
@@ -483,6 +486,12 @@
     "time": {
       "schedule_time": {
         "name": "Schedule time"
+      },
+      "energy_saving_start": {
+        "name": "Energy saving: display off from"
+      },
+      "energy_saving_end": {
+        "name": "Energy saving: display off until"
       }
     }
   },

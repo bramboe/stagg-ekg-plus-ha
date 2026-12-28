@@ -432,6 +432,9 @@
       },
       "chime_level": {
         "name": "Chimeniveau"
+      },
+      "energy_saving_idle": {
+        "name": "Energiebesparing: scherm uit na"
       }
     },
     "button": {
@@ -483,6 +486,12 @@
     "time": {
       "schedule_time": {
         "name": "Schematijd"
+      },
+      "energy_saving_start": {
+        "name": "Energiebesparing: scherm uit vanaf"
+      },
+      "energy_saving_end": {
+        "name": "Energiebesparing: scherm uit tot"
       }
     }
   },
