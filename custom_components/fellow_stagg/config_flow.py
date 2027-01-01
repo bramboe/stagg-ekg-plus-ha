@@ -125,6 +125,24 @@ def _has_stagg_service(info: Any) -> bool:
     return False
 
 
+def _is_kettle_advert(info: Any) -> bool | None:
+    """True for a kettle, False for another device, None when the advert cannot tell.
+
+    021a9004-… is Espressif's example provisioning UUID, which other ESP32 products
+    advertise too, so on its own it does not identify a kettle (#27). A kettle is
+    named EKG-xx-xx-xx or advertises Fellow's own service.
+    """
+    get = info.get if isinstance(info, dict) else lambda key: getattr(info, key, None)
+    name = (get("name") or "").strip()
+    if _is_stagg_ble_device(name):
+        return True
+    if BLE_SERVICE_UUID_EKG_PRO in {str(u).lower() for u in get("service_uuids") or ()}:
+        return True
+    if name and _normalize_ble_address(name) != _normalize_ble_address(get("address")):
+        return False
+    return None if _has_stagg_service(info) else False
+
+
 def _normalize_ble_address(addr: str | None) -> str:
     """Normalize BLE address for comparison (UUID-style or MAC-style)."""
     if not addr or not isinstance(addr, str):
@@ -202,6 +220,11 @@ def _entry_matches_ble(
     if addr and unique_id.startswith("ble:") and _normalize_ble_address(unique_id[4:]) == addr:
         return True
     adv_name = (name or "").strip().lower()
+    # EKG-xx-xx-xx holds the last three octets of the Wi-Fi MAC.
+    suffix = re.fullmatch(r"ekg-([0-9a-f]{2})-([0-9a-f]{2})-([0-9a-f]{2})", adv_name)
+    mac = _normalize_ble_address(data.get("mac"))
+    if suffix and len(mac) == 12 and mac.endswith("".join(suffix.groups())):
+        return True
     if adv_name:
         for key in ("ble_name", "device_name"):
             if (data.get(key) or "").strip().lower() == adv_name:
@@ -635,9 +658,10 @@ def _find_ble_address(hass: Any, entry: config_entries.ConfigEntry) -> str | Non
     if address := (entry.data or {}).get("ble_address"):
         return address
     device_name = ((entry.data or {}).get("device_name") or "").lower()
+    # Wi-Fi credentials are sent to this address: only accept a positively identified kettle.
     candidates = [
         info for info in async_discovered_service_info(hass, connectable=True)
-        if (info.name or "").lower().startswith("ekg") or _has_stagg_service(info)
+        if _is_kettle_advert(info) is True
     ]
     for info in candidates:
         if device_name and (info.name or "").lower() == device_name:
@@ -1681,7 +1705,8 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
         if discovery_info is not None:
             address = discovery_info.get("address") if isinstance(discovery_info, dict) else discovery_info.address
             name = discovery_info.get("name") if isinstance(discovery_info, dict) else discovery_info.name
-            if not address or not (_is_stagg_ble_device(name) or _has_stagg_service(discovery_info)):
+            is_kettle = _is_kettle_advert(discovery_info)
+            if not address or is_kettle is False:
                 return self.async_abort(reason="invalid_discovery_info")
             self.context["ble_address"] = address
             if name:
@@ -1692,11 +1717,14 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
                     if entry.source != SOURCE_IGNORE:
                         self._async_remember_ble_address(entry, address)
                     return self.async_abort(reason="already_configured")
-            # The kettle rotates its BLE address, so a configured kettle can still advertise from
-            # an address we have not seen (#23). Read its Wi-Fi MAC/IP once and, if it is a kettle
-            # we already have, remember the address so the next advert matches without a connect.
-            if self._async_current_entries(include_ignore=False):
+            # An existing entry can hold no or another BLE address for this kettle (#23). Read its
+            # Wi-Fi MAC/IP once and, if it is a kettle we already have, remember the address so the
+            # next advert matches without a connect. A nameless advert with only the generic UUID
+            # must also prove to be a kettle here (#27).
+            if is_kettle is None or self._async_current_entries(include_ignore=False):
                 info = await _async_ble_kettle_info(self.hass, address)
+                if is_kettle is None and not (info and (info.get("firmware") or info.get("name"))):
+                    return self.async_abort(reason="invalid_discovery_info")
                 if info:
                     mac = format_mac(info["mac"]) if info.get("mac") else None
                     url = f"http://{info['ip']}" if info.get("ip") else None
@@ -1810,7 +1838,7 @@ class FellowStaggConfigFlow(_WifiSetupMixin, config_entries.ConfigFlow, domain=D
         return {
             info.address: (info.name or info.address)
             for info in async_discovered_service_info(self.hass)
-            if (_is_stagg_ble_device(info.name) or _has_stagg_service(info))
+            if _is_kettle_advert(info) is not False
             and _normalize_ble_address(info.address) not in configured
         }
 
