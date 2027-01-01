@@ -18,7 +18,7 @@ This HACS update retains the older CLI path and adds **native HTTP reading/setti
 - Firmware information, explicit upload/switch tools and optional Lock firmware.
 - Existing entity/device identifiers retained when changing connection settings.
 
-**Firmware 1.2.26 needs Bluetooth or Automatic mode for on/off control.** Wi-Fi drops during heating/holding; native HTTP power control is unsupported. Bluetooth-only mode does not use the kettle's HTTP interface and does not support scheduling or firmware changes.
+**Firmware 1.2.26 and later 1.2.x need Bluetooth or Automatic mode for on/off control.** Wi-Fi drops during heating/holding; native HTTP power control is unsupported. Bluetooth-only mode does not use the kettle's HTTP interface and does not support scheduling or firmware changes.
 
 Once/Daily planning on firmware 1.2.26 requires Wi-Fi, standby and physical repeat-menu confirmation. Lock firmware can automatically switch partitions over HTTP; it does not block update downloads and may rely on an earlier power state when reverting firmware.
 
