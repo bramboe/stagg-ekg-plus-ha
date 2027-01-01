@@ -1,4 +1,4 @@
-"""S_HEATOFF (hold expired) handling for the Wi-Fi CLI path (issue #21)."""
+"""Power state handling for the Wi-Fi CLI path: S_HEATOFF (#21) and +MENU suffixes (#29)."""
 from __future__ import annotations
 
 import asyncio
@@ -19,14 +19,25 @@ K = kh.KettleHttpClient if hasattr(kh, "KettleHttpClient") else next(
 @pytest.mark.parametrize("mode,power,hold", [
     ("S_OFF", False, False), ("S_HEATOFF", False, False), ("S_HEAT", True, False),
     ("S_HOLD", True, True), ("S_STANDBY", True, False), (None, None, None),
+    ("S_OFF+MENU", False, False), ("S_HEATOFF+MENU", False, False),
+    ("S_HEAT+MENU", True, False), ("S_HOLD+MENU", True, True),
 ])
 def test_parse_power_and_hold(mode, power, hold):
     assert K._parse_power(mode) is power
     assert K._parse_hold(mode) is hold
 
 
-def test_power_on_from_heatoff_goes_through_off():
-    sent, states = [], iter(["S_HEATOFF", "S_OFF", "S_HEAT"])
+@pytest.mark.parametrize("suffix", ["", "+MENU"])
+@pytest.mark.parametrize("modes,power_on,expected", [
+    (["S_HEATOFF", "S_OFF", "S_HEAT"], True, ["setstate S_Off", "setstate S_Heat"]),
+    (["S_OFF", "S_HEAT"], True, ["setstate S_Heat"]),
+    (["S_HEAT", "S_OFF"], False, ["setstate S_Off"]),
+    (["S_OFF"], False, []),
+])
+def test_power_commands(modes, power_on, expected, suffix):
+    """From an expired hold, switching on goes through S_OFF first."""
+    # The last state repeats, as on a kettle that stays in it.
+    sent, states = [], iter([mode + suffix for mode in modes] + [modes[-1] + suffix] * 10)
     client = K.__new__(K)
     client._write_lock = asyncio.Lock()
 
@@ -37,5 +48,5 @@ def test_power_on_from_heatoff_goes_through_off():
         return ""
 
     client._cli_command = cli
-    asyncio.run(client.async_set_power(None, True))
-    assert sent == ["setstate S_Off", "setstate S_Heat"]
+    asyncio.run(client.async_set_power(None, power_on))
+    assert sent == expected

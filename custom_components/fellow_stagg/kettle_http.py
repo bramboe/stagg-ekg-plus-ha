@@ -302,7 +302,8 @@ class KettleHttpClient:
         # first so S_Heat starts from the state it is known to work from.
         await self._cli_command(session, "setstate S_Off")
         for _ in range(5):
-          if await read_mode() == "S_OFF":
+          # The state can carry a suffix, e.g. S_OFF+MENU on firmware 1.2.5CL (#29).
+          if (await read_mode() or "").split("+")[0] == "S_OFF":
             break
           await asyncio.sleep(0.5)
         else:
